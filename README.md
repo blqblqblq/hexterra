@@ -136,8 +136,6 @@ opponents will score on average. Bots play for the difference.
   towns and networks.
 - Cultists gain 1 power only if at least one opponent could take power and all
   of them declined.
-- Spades from cult rewards and from the Halflings' stronghold cannot be topped
-  up with workers. Cult-reward spades cannot be used by tunnel or carpet.
 - The shipping card counts in the action phase only, not for cult-reward spades.
 - All terraforming of an action comes before building: leftover spades cannot
   start from the new dwelling. At most one hex per action may end up as foreign
