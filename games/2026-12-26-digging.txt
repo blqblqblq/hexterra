@@ -1,0 +1,473 @@
+# The user against three bots (nets/run2/final.net, 1 second per decision), 26 Dec 2026.
+# The user: seat 1, Chaos Magicians, won with 130 against 116, 115 and 120.
+# Instructive: advanced digging twice in round 4 (moves 229 and 236, counted from 0).
+# On instinct the bots' network disliked that: expected lead 6.2 before, -7.0 after.
+# The .json next to this is the board's own record, with the evaluation after every step.
+# Judge it again: cargo run --release --example digging -- 1000 0.5 NETWORK
+# Each line: round, seat, move.
+seed 139392664
+0 0 place F6
+0 2 place E12
+0 3 place H2
+0 3 place I4
+0 2 place B9
+0 0 place C7
+0 1 place D6
+0 3 bonus 6 (2 workers; pass: 4 VP per stronghold/sanctuary)
+0 2 bonus 5 (1 worker 3 power)
+0 1 bonus 2 (4 coins + cult step action)
+0 0 bonus 1 (2 coins + spade action)
+1 0 upgrade C7 to trading house
+1 1 accept power
+1 0 end turn
+1 1 upgrade D6 to trading house
+1 0 accept power
+1 1 end turn
+1 2 upgrade B9 to trading house
+1 2 end turn
+1 3 upgrade H2 to trading house
+1 3 end turn
+1 0 upgrade C7 to temple
+1 0 favor 11 (1 earth; 2 VP per dwelling built)
+1 1 accept power
+1 0 end turn
+1 1 upgrade D6 to temple
+1 1 favor 11 (1 earth; 2 VP per dwelling built)
+1 1 favor 9 (1 fire; income 3 coins)
+1 0 accept power
+1 1 end turn
+1 2 upgrade B9 to stronghold
+1 2 end turn
+1 3 upgrade H2 to temple
+1 3 favor 11 (1 earth; 2 VP per dwelling built)
+1 3 end turn
+1 0 bonus card spade
+1 0 transform E7 to green and build
+1 1 accept power
+1 0 end turn
+1 1 burn 1 power
+1 1 burn 1 power
+1 1 burn 1 power
+1 1 power 4: 2 workers
+1 1 end turn
+1 2 power 6: 2 spades
+1 2 transform B8 to black
+1 2 build B8
+1 2 end turn
+1 3 burn 1 power
+1 3 burn 1 power
+1 3 burn 1 power
+1 3 power 3: 1 priest
+1 3 end turn
+1 0 pass, take 3 (6 coins)
+1 1 upgrade D6 to sanctuary
+1 1 favor 7 (2 earth; income 1 worker 1 power)
+1 1 favor 8 (2 air; income 4 power)
+1 0 accept power
+1 1 end turn
+1 2 pass, take 1 (2 coins + spade action)
+1 3 priest to fire for 3
+1 3 end turn
+1 1 bonus card step on fire
+1 1 end turn
+1 3 burn 1 power
+1 3 convert 1 power to 1 coin
+1 3 burn 1 power
+1 3 convert 1 power to 1 coin
+1 3 upgrade H2 to sanctuary
+1 3 favor 7 (2 earth; income 1 worker 1 power)
+1 3 end turn
+1 1 pass, take 8 (1 priest)
+1 3 pass, take 2 (4 coins + cult step action)
+2 0 advance shipping
+2 0 end turn
+2 1 burn 1 power
+2 1 burn 1 power
+2 1 power 4: 7 coins
+2 1 end turn
+2 2 bonus card spade
+2 2 transform F12 to black and build
+2 2 end turn
+2 3 priest to earth for 3
+2 3 end turn
+2 0 burn 1 power
+2 0 burn 1 power
+2 0 burn 1 power
+2 0 burn 1 power
+2 0 power 6: 2 spades
+2 0 transform C5 to green
+2 0 transform D7 to green and build
+2 1 accept power
+2 0 end turn
+2 1 advance shipping
+2 1 end turn
+2 2 build A8
+2 2 end turn
+2 3 burn 1 power
+2 3 burn 1 power
+2 3 burn 1 power
+2 3 power 3: 1 priest
+2 3 end turn
+2 0 build G8
+2 0 end turn
+2 1 advance shipping
+2 1 end turn
+2 2 pass, take 6 (2 workers; pass: 4 VP per stronghold/sanctuary)
+2 3 priest to water for 3
+2 3 end turn
+2 0 build C9
+2 2 accept power
+2 0 end turn
+2 1 build A6
+2 1 end turn
+2 3 bonus card step on fire
+2 3 end turn
+2 0 build C5
+2 0 end turn
+2 1 pass, take 1 (2 coins + spade action)
+2 3 burn 1 power
+2 3 convert 1 power to 1 coin
+2 3 advance digging
+2 3 end turn
+2 0 pass, take 4 (3 power + shipping)
+2 3 pass, take 3 (6 coins)
+2 3 transform I2 to blue
+3 2 power 6: 2 spades
+3 2 transform D12 to black
+3 2 stop
+3 2 transform A7 to black and build
+3 1 accept power
+3 2 end turn
+3 3 advance digging
+3 3 end turn
+3 0 priest to air for 3
+3 0 end turn
+3 1 power 4: 7 coins
+3 1 end turn
+3 2 upgrade B8 to trading house
+3 2 town 4 (8 VP, 1 step on every cult)
+3 0 accept power
+3 2 end turn
+3 3 transform H1 to blue
+3 3 end turn
+3 0 upgrade E7 to trading house
+3 1 accept power
+3 0 end turn
+3 1 bonus card spade
+3 1 transform D3 to red
+3 1 end turn
+3 2 upgrade B8 to temple
+3 2 favor 7 (2 earth; income 1 worker 1 power)
+3 0 accept power
+3 2 end turn
+3 3 transform I5 to blue
+3 3 end turn
+3 0 burn 1 power
+3 0 convert 1 power to 1 coin
+3 0 burn 1 power
+3 0 convert 1 power to 1 coin
+3 0 upgrade D7 to trading house
+3 0 town 1 (5 VP, 6 coins)
+3 1 accept power
+3 0 end turn
+3 1 build D3
+3 1 end turn
+3 2 build D12
+3 2 end turn
+3 3 transform H3 to blue
+3 3 end turn
+3 0 build E11
+3 2 accept power
+3 0 end turn
+3 1 build E3
+3 1 end turn
+3 2 pass, take 2 (4 coins + cult step action)
+3 3 convert 1 priest to 1 worker
+3 3 transform I3 to blue
+3 3 end turn
+3 0 build I6
+3 0 end turn
+3 1 pass, take 6 (2 workers; pass: 4 VP per stronghold/sanctuary)
+3 3 pass, take 5 (1 worker 3 power)
+3 0 build A10
+3 2 accept power
+3 0 end turn
+3 0 pass, take 3 (6 coins)
+4 2 priest to water for 2
+4 2 end turn
+4 3 build H3
+4 3 end turn
+4 0 upgrade E7 to temple
+4 0 favor 12 (1 air; VP for trading houses when passing)
+4 0 end turn
+4 1 power 6: 2 spades
+4 1 transform G4 to red and build
+4 1 transform F5 to red
+4 1 end turn
+4 2 power 4: 7 coins
+4 2 end turn
+4 3 build H1
+4 3 end turn
+4 0 transform E4 to green and build
+4 1 accept power
+4 0 end turn
+4 1 build G6
+4 0 accept power
+4 1 end turn
+4 2 power 3: 1 priest
+4 2 end turn
+4 3 convert 3 power to 1 worker
+4 3 build I2
+4 3 town 4 (8 VP, 1 step on every cult)
+4 3 end turn
+4 0 upgrade C9 to trading house
+4 2 decline power
+4 0 end turn
+4 1 build F5
+4 0 accept power
+4 1 end turn
+4 2 advance shipping
+4 2 end turn
+4 3 priest to earth for 2
+4 3 end turn
+4 0 convert 1 power to 1 coin
+4 0 convert 1 power to 1 coin
+4 0 convert 1 power to 1 coin
+4 0 advance shipping
+4 0 end turn
+4 1 advance digging
+4 1 end turn
+4 2 bonus card step on water
+4 2 end turn
+4 3 priest to air for 2
+4 3 end turn
+4 0 pass, take 1 (2 coins + spade action)
+4 1 advance digging
+4 1 end turn
+4 2 transform A11 to black and build
+4 0 accept power
+4 2 end turn
+4 3 convert 1 power to 1 coin
+4 3 convert 1 power to 1 coin
+4 3 build I3
+4 3 end turn
+4 1 transform E6 to red and build
+4 0 decline power
+4 1 end turn
+4 2 build B5
+4 0 accept power
+4 1 accept power
+4 2 end turn
+4 3 pass, take 3 (6 coins)
+4 1 pass, take 8 (1 priest)
+4 2 pass, take 6 (2 workers; pass: 4 VP per stronghold/sanctuary)
+5 0 burn 1 power
+5 0 burn 1 power
+5 0 power 4: 7 coins
+5 0 end turn
+5 1 priest to air for 2
+5 1 end turn
+5 2 priest to air for 2
+5 2 end turn
+5 3 priest to air for 1
+5 3 end turn
+5 0 bonus card spade
+5 0 transform C11 to green and build
+5 0 end turn
+5 1 upgrade E6 to trading house
+5 1 town 5 (9 VP, 1 priest)
+5 0 decline power
+5 1 end turn
+5 2 upgrade B8 to sanctuary
+5 2 favor 10 (1 water; 3 VP per trading house built)
+5 0 decline power
+5 2 end turn
+5 3 advance shipping
+5 3 end turn
+5 0 upgrade C9 to stronghold
+5 2 decline power
+5 0 favor 10 (1 water; 3 VP per trading house built)
+5 0 end turn
+5 1 convert 1 power to 1 coin
+5 1 convert 1 power to 1 coin
+5 1 convert 1 power to 1 coin
+5 1 upgrade E6 to temple
+5 1 favor 10 (1 water; 3 VP per trading house built)
+5 1 favor 12 (1 air; VP for trading houses when passing)
+5 0 decline power
+5 1 end turn
+5 2 upgrade E12 to trading house
+5 0 accept power
+5 2 end turn
+5 3 convert 1 worker to 1 coin
+5 3 transform F1 to blue and build
+5 3 end turn
+5 0 upgrade E4 to trading house
+5 1 accept power
+5 0 end turn
+5 1 convert 1 power to 1 coin
+5 1 convert 1 power to 1 coin
+5 1 convert 1 worker to 1 coin
+5 1 upgrade D3 to trading house
+5 0 accept power
+5 1 end turn
+5 2 upgrade A11 to trading house
+5 0 accept power
+5 2 end turn
+5 3 convert 1 worker to 1 coin
+5 3 convert 1 power to 1 coin
+5 3 convert 1 power to 1 coin
+5 3 transform F2 to blue and build
+5 1 accept power
+5 0 priest to air for 1
+5 0 end turn
+5 1 burn 1 power
+5 1 burn 1 power
+5 1 burn 1 power
+5 1 convert 1 power to 1 coin
+5 1 convert 1 power to 1 coin
+5 1 convert 1 power to 1 coin
+5 1 upgrade E3 to trading house
+5 3 accept power
+5 0 decline power
+5 1 end turn
+5 2 upgrade A7 to trading house
+5 1 accept power
+5 2 end turn
+5 3 pass, take 2 (4 coins + cult step action)
+5 0 stronghold: 2 steps on air
+5 0 end turn
+5 1 priest to air for 1
+5 1 end turn
+5 2 advance shipping
+5 2 end turn
+5 0 burn 1 power
+5 0 power 3: 1 priest
+5 0 end turn
+5 1 priest to fire for 2
+5 1 end turn
+5 2 pass, take 3 (6 coins)
+5 0 pass, take 6 (2 workers; pass: 4 VP per stronghold/sanctuary)
+5 1 pass, take 1 (2 coins + spade action)
+6 3 priest to water for 2
+6 3 end turn
+6 0 priest to earth for 2
+6 0 end turn
+6 1 priest to earth for 2
+6 1 end turn
+6 2 transform G12 to black
+6 2 build G12
+6 2 end turn
+6 3 build I5
+6 0 accept power
+6 3 end turn
+6 0 upgrade I6 to trading house
+6 3 accept power
+6 0 end turn
+6 1 power 4: 7 coins
+6 1 end turn
+6 2 power 4: 1 spade
+6 2 transform E13 to black and build
+6 2 end turn
+6 3 convert 1 power to 1 coin
+6 3 convert 1 power to 1 coin
+6 3 upgrade F2 to trading house
+6 1 accept power
+6 3 end turn
+6 0 build A3
+6 0 end turn
+6 1 transform E2 to red and build
+6 3 decline power
+6 1 end turn
+6 2 upgrade D12 to trading house
+6 2 town 5 (9 VP, 1 priest)
+6 2 end turn
+6 3 convert 1 power to 1 coin
+6 3 convert 1 worker to 1 coin
+6 3 convert 1 worker to 1 coin
+6 3 transform E1 to blue and build
+6 1 accept power
+6 3 end turn
+6 0 power 3: 1 priest
+6 0 end turn
+6 1 transform D1 to red and build
+6 3 accept power
+6 1 end turn
+6 2 priest to water for 2
+6 2 end turn
+6 3 priest to fire for 2
+6 3 end turn
+6 0 convert 1 worker to 1 coin
+6 0 upgrade E11 to trading house
+6 2 decline power
+6 0 end turn
+6 1 priest to fire for 2
+6 1 end turn
+6 2 build E5
+6 0 decline power
+6 1 accept power
+6 2 end turn
+6 3 bonus card step on water
+6 3 end turn
+6 0 stronghold: 2 steps on air
+6 0 end turn
+6 1 upgrade E2 to trading house
+6 1 town 3 (7 VP, 2 workers)
+6 3 decline power
+6 1 convert 1 power to 1 coin
+6 1 end turn
+6 2 priest to water for 1
+6 2 end turn
+6 3 pass
+6 0 burn 1 power
+6 0 convert 1 power to 1 coin
+6 0 convert 1 worker to 1 coin
+6 0 transform F11 to green and build
+6 2 decline power
+6 0 end turn
+6 1 bonus card spade
+6 1 transform E8 to red and build
+6 0 decline power
+6 1 end turn
+6 2 build C3
+6 1 accept power
+6 2 end turn
+6 0 priest to water for 1
+6 0 end turn
+6 1 power 4: 2 workers
+6 1 end turn
+6 2 build G11
+6 0 accept power
+6 2 end turn
+6 0 convert 1 priest to 1 worker
+6 0 convert 1 worker to 1 coin
+6 0 convert 1 priest to 1 worker
+6 0 convert 1 worker to 1 coin
+6 0 transform D2 to green and build
+6 1 accept power
+6 2 accept power
+6 0 end turn
+6 1 build D9
+6 0 decline power
+6 1 end turn
+6 2 convert 1 power to 1 coin
+6 2 convert 1 power to 1 coin
+6 2 upgrade E12 to temple
+6 2 favor 3 (3 earth)
+6 0 decline power
+6 2 end turn
+6 0 pass
+6 1 build D11
+6 2 decline power
+6 0 decline power
+6 1 end turn
+6 2 pass
+6 1 upgrade D11 to trading house
+6 2 decline power
+6 0 accept power
+6 1 end turn
+6 1 convert 1 power to 1 coin
+6 1 build A12
+6 2 decline power
+6 1 end turn
+6 1 pass

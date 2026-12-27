@@ -1,0 +1,911 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>hexterra</title>
+<style>
+:root { --bg:#14181d; --panel:#1d232a; --line:#313a44; --ink:#e8ecef; --dim:#9aa7b2; --go:#ffd166; --river:#1a2a36; }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.4 "Segoe UI",system-ui,sans-serif; }
+header { display:flex; flex-wrap:wrap; gap:8px 14px; align-items:center; padding:8px 14px; border-bottom:1px solid var(--line); }
+header b { font-size:16px; letter-spacing:.04em; }
+header span { color:var(--dim); }
+main { display:grid; grid-template-columns:minmax(0,1.6fr) minmax(340px,1fr); gap:12px; padding:12px; align-items:start; }
+@media (max-width:1000px) { main { grid-template-columns:minmax(0,1fr); } }
+section { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:10px 12px; margin-bottom:12px; }
+h2 { font-size:12px; font-weight:600; color:var(--dim); margin:0 0 6px; text-transform:uppercase; letter-spacing:.06em; }
+button { font:inherit; color:var(--ink); background:#2a333d; border:1px solid #3e4a56; border-radius:6px; padding:5px 10px; cursor:pointer; text-align:left; }
+button:hover, button:focus-visible { border-color:var(--go); outline:none; }
+button.main { background:var(--go); border-color:var(--go); color:#222; font-weight:600; }
+button small { display:block; color:var(--dim); }
+button:disabled { opacity:.4; cursor:default; }
+.row { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:8px; }
+.group { margin-bottom:6px; }
+.group > span { display:block; color:var(--dim); font-size:12px; margin-bottom:3px; }
+#ask { font-size:16px; font-weight:600; margin-bottom:8px; }
+svg { width:100%; height:auto; display:block; user-select:none; }
+.hex { stroke:#0e1216; stroke-width:1.5; }
+.can { cursor:pointer; }
+.can .hex { stroke:var(--go); stroke-width:3; }
+.can:hover .hex, .picked .hex { stroke:#fff; stroke-width:4; }
+.name { font-size:9px; fill:#0009; text-anchor:middle; pointer-events:none; }
+.wet { fill:#fff3; }
+.piece { fill:#15191d; stroke:#fff; stroke-width:1.6; pointer-events:none; }
+.who { font-size:13px; font-weight:700; fill:#fff; text-anchor:middle; pointer-events:none; }
+.new { fill:none; stroke:#fff; stroke-width:2; stroke-dasharray:4 3; pointer-events:none; }
+.new.last { stroke-width:4; stroke-dasharray:none; }
+.look { fill:#fff5; stroke:#fff; stroke-width:4; pointer-events:none; }
+.num { fill:#fff; stroke-width:2.5; pointer-events:none; }
+.numtext { font-size:11px; font-weight:700; text-anchor:middle; pointer-events:none; fill:#111; }
+.advice { fill:none; stroke:#5fd38d; stroke-width:5; pointer-events:none; }
+#last { border:1px solid #3e4a56; border-radius:6px; padding:4px 8px; margin-bottom:10px; }
+#hint { border:1px solid #2f6b4a; border-radius:6px; padding:8px 10px; margin-bottom:10px; }
+#hint .best { font-size:16px; margin:2px 0; }
+#hint .other { display:grid; grid-template-columns:4.2em 1fr; margin:4px 0; }
+#hint .lead { font-weight:600; white-space:nowrap; }
+.town { fill:var(--go); pointer-events:none; }
+table { border-collapse:collapse; width:100%; }
+td, th { padding:3px 5px; text-align:right; font-weight:400; border-top:1px solid var(--line); }
+th { color:var(--dim); font-size:12px; border:0; }
+td:first-child, th:first-child { text-align:left; }
+.dot { display:inline-block; width:11px; height:11px; border-radius:3px; margin-right:5px; vertical-align:-1px; }
+.act td { background:#28313a; }
+.gone { color:var(--dim); text-decoration:line-through; }
+.now { color:var(--go); }
+.extra { color:var(--dim); font-size:12px; }
+#log { max-height:300px; overflow:auto; }
+#log div { padding:1px 0; }
+#log .r { color:var(--go); margin-top:4px; }
+.ic { display:inline-block; width:1.35em; height:1.35em; vertical-align:-.32em; }
+.ic svg { width:100%; height:100%; }
+.nb { white-space:nowrap; }
+.chip { display:inline-block; background:#28313a; border:1px solid #3e4a56; border-radius:6px; padding:2px 7px; margin:2px 4px 2px 0; }
+.chip.gone { opacity:.4; text-decoration:none; }
+.chip.now { border-color:var(--go); color:var(--ink); }
+.stats { display:flex; flex-wrap:wrap; gap:3px 13px; font-size:15px; margin:3px 0; }
+.player { border-top:1px solid var(--line); padding:7px 6px; }
+.player.act { background:#28313a; border-radius:6px; }
+.player b { font-size:15px; }
+.bowls { display:inline-flex; gap:3px; }
+.bowls i { font-style:normal; min-width:24px; text-align:center; border:1px solid #7a63b8; border-radius:4px 4px 11px 11px; background:#2c2540; font-size:13px; }
+.bowls i:last-child { background:#7a5fd0; }
+.full { grid-column:1/-1; }
+.track { display:grid; grid-template-columns:26px repeat(11,minmax(17px,1fr)) 104px; gap:2px; align-items:center; margin-bottom:4px; }
+.track > div { min-height:22px; border-radius:3px; background:#28313a; text-align:center; font-size:10px; color:#66727e; display:flex; flex-wrap:wrap; justify-content:center; align-items:center; }
+.track > div.gain { border-bottom:2px solid #7a5fd0; }
+.track > div.plain { background:none; font-size:12px; color:var(--dim); }
+.tok { width:15px; height:15px; line-height:15px; border-radius:50%; font-size:10px; font-weight:700; color:#111; margin:1px; }
+.tiles { display:grid; grid-template-columns:repeat(auto-fill,minmax(128px,1fr)); gap:7px; }
+.tile { border:2px solid #5d8f66; border-radius:8px; background:#22342a; padding:6px 8px; min-height:58px; display:flex; flex-direction:column; justify-content:space-between; gap:4px; }
+.tile .what { font-size:15px; }
+.tile .state { font-size:12px; color:#a9d8b1; }
+.tile.can { border-color:var(--go); box-shadow:0 0 0 1px var(--go); }
+.tile.can .state { color:var(--go); }
+.tile.taken { border-color:#4a3338; background:#261f24; }
+.tile.taken .what { opacity:.4; text-decoration:line-through; }
+.tile.held { border-color:#3e4a56; background:#222a32; }
+.tile.held .what { opacity:.7; }
+.tile.taken .state, .tile.held .state { color:var(--dim); }
+.slot { display:inline-flex; align-items:center; justify-content:center; width:22px; height:22px; border-radius:50%; font-size:12px; font-weight:700; margin:0 1px; }
+.slot.free { border:2px solid #7fc98b; color:#a9d8b1; background:#22342a; }
+.slot.used { color:#111; border:2px solid #0006; background:#777; }
+.income { font-size:14px; margin-top:3px; background:#1a2129; border-radius:5px; padding:2px 7px; display:inline-block; }
+.step { display:grid; grid-template-columns:24px minmax(0,1fr); gap:0 7px; padding:5px 4px; border-top:1px solid var(--line); }
+.step:first-child { border-top:0; }
+.step.sub { padding:1px 4px 1px 31px; border-top:0; }
+.step.mine { opacity:.75; }
+.step:hover { background:#28313a; }
+.nr { width:22px; height:22px; line-height:18px; font-size:12px; font-weight:700; text-align:center; color:#111; background:#fff; border:2px solid; border-radius:5px; }
+.said { font-size:15px; }
+.sub .said { font-size:13px; }
+.got { display:flex; flex-wrap:wrap; gap:2px 11px; font-size:13px; }
+.sub .got { display:inline-flex; margin-left:6px; }
+.up { color:#8fdc9b; } .down { color:#f2a08f; }
+.between { background:#1a2129; border-radius:6px; padding:5px 8px; margin:4px 0; }
+.between .got { margin-top:2px; }
+.opinion { font-size:13px; border-left:3px solid #b79be8; padding-left:7px; margin-top:3px; }
+.outlook td:first-child { white-space:nowrap; }
+.axis { stroke:#3a4450; stroke-width:1; }
+.zero { stroke:#7d8a96; stroke-width:1; }
+.tick { fill:var(--dim); font-size:11px; }
+.line { fill:none; stroke-width:2; stroke-linejoin:round; stroke-linecap:round; }
+.cross { stroke:var(--ink); stroke-width:1; }
+.result { stroke-width:1.2; stroke-dasharray:3 4; opacity:.75; }
+.end { stroke:var(--panel); stroke-width:1.5; }
+.readout { min-height:3.2em; font-size:13px; }
+details > summary { cursor:pointer; color:var(--dim); }
+.tabs { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:8px; }
+.tabs button[aria-pressed=true] { border-color:var(--go); background:#39434e; }
+.pb { border-top:3px solid; padding-top:8px; margin-bottom:14px; }
+.pb h3 { font-size:16px; margin:0 0 4px; }
+.pb .part { display:grid; grid-template-columns:150px minmax(0,1fr); gap:4px 10px; align-items:center; padding:5px 0; border-top:1px solid var(--line); }
+.pb .part .extra { display:block; }
+.slots { display:flex; flex-wrap:wrap; gap:4px; align-items:center; }
+.spot { min-width:46px; min-height:40px; border:1px dashed #4a5663; border-radius:6px; padding:2px 4px; text-align:center; font-size:12px; color:var(--dim); display:flex; flex-direction:column; align-items:center; justify-content:center; }
+.spot .ic { font-size:12px; }
+.spot.on { border:2px solid #fff; color:#fff; font-weight:600; text-shadow:0 1px 2px #000a; }
+.spot.wide { min-width:0; padding:2px 9px; }
+.spot.at { border:2px solid var(--go); color:var(--ink); background:#3a3520; }
+.sp { display:inline-flex; align-items:center; gap:5px; border-radius:6px; padding:2px 8px; margin:2px 5px 2px 0; border:1px solid #3e4a56; font-size:13px; }
+.sp i { font-style:normal; font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.03em; }
+.sp.ready { border-color:#7fc98b; background:#22342a; } .sp.ready i { color:#a9d8b1; }
+.sp.used { background:#261f24; border-color:#4a3338; color:var(--dim); } .sp.used > span { opacity:.55; text-decoration:line-through; } .sp.used i { color:#d58f8f; }
+.sp.locked { border-style:dashed; color:var(--dim); }
+@media (max-width:560px) { .pb .part { grid-template-columns:minmax(0,1fr); } }
+ul { margin:0; padding:0; list-style:none; }
+dialog { background:var(--panel); color:var(--ink); border:1px solid var(--line); border-radius:10px; }
+dialog::backdrop { background:#000a; }
+dialog label { display:block; margin:10px 0; }
+select, input { font:inherit; background:#2a333d; color:var(--ink); border:1px solid #3e4a56; border-radius:5px; padding:3px 6px; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<symbol id="i-coin" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5" fill="#f0b93a" stroke="#8a6112" stroke-width="1.5"/><path d="M12 6.5 16 12l-4 5.5L8 12z" fill="#8a6112"/></symbol>
+<symbol id="i-worker" viewBox="0 0 24 24"><path d="M10.5 9.5h3V22h-3z" fill="#b98253"/><path d="M4 4h13l3.5 3.5L17 11H4z" fill="#dfe5ea" stroke="#65707a"/></symbol>
+<symbol id="i-priest" viewBox="0 0 24 24"><path d="M12 9c5 0 7 7 7 13H5C5 16 7 9 12 9z" fill="#f4efe2" stroke="#8b8266"/><circle cx="12" cy="6.5" r="4.2" fill="#e8c9a5" stroke="#8b8266"/><path d="M12 13v6M9.5 15.3h5" stroke="#b08a2e" stroke-width="1.6"/></symbol>
+<symbol id="i-power" viewBox="0 0 24 24"><path d="M14 1.5 4.5 13.5H11L9 22.5 19.5 9.5H13z" fill="#a78bff" stroke="#4b3696" stroke-linejoin="round"/></symbol>
+<symbol id="i-vp" viewBox="0 0 24 24"><path d="M6 2v20" stroke="#d6dde3" stroke-width="2.2" stroke-linecap="round"/><path d="M7 3h13l-4 5 4 5H7z" fill="#ff7a59" stroke="#8f2f17"/></symbol>
+<symbol id="i-spade" viewBox="0 0 24 24"><path d="M8 2.5h8M12 2.5V12" stroke="#c99461" stroke-width="2.6" stroke-linecap="round"/><path d="M7 11h10v5c0 3-3 5-5 6.500C10 21 7 19 7 16z" fill="#cfd8df" stroke="#5c6872"/></symbol>
+<symbol id="i-ship" viewBox="0 0 24 24"><path d="M12 2v14" stroke="#c99461" stroke-width="2"/><path d="M13.500 3.500 20 14h-6.500zM10.500 6 5 14h5.500z" fill="#eef3f6"/><path d="M2.500 16h19l-3.500 5.500H6z" fill="#b9774a" stroke="#6b3f20"/></symbol>
+<symbol id="i-fire" viewBox="0 0 24 24"><path d="M12 1.500c1 5 7 7 7 13.500a7 7 0 0 1-14 0c0-3 1.500-5 3-6.500.3 2 1 3 2 3.500 0-4 0-7 2-10.500z" fill="#ff6b3d"/><path d="M12 12c.5 2.500 3 3.500 3 6a3 3 0 0 1-6 0c0-2.500 2-3.500 3-6z" fill="#ffd166"/></symbol>
+<symbol id="i-water" viewBox="0 0 24 24"><path d="M12 1.500C15 7 19 11 19 15.500a7 7 0 0 1-14 0C5 11 9 7 12 1.500z" fill="#4fb3f6"/><path d="M8.500 15.500a3.500 3.500 0 0 0 3.500 3.500" stroke="#d9f1ff" stroke-width="1.800" fill="none" stroke-linecap="round"/></symbol>
+<symbol id="i-earth" viewBox="0 0 24 24"><path d="M1.500 20.500 9 6l4.500 8 2.500-4 6.500 10.500z" fill="#a9825a"/><path d="M9 6l2.800 5-2.300 1.500-3-1.500z" fill="#f1ebe0"/></symbol>
+<symbol id="i-air" viewBox="0 0 24 24"><path d="M2 9h12a3.300 3.300 0 1 0-3-4.500M2 13.500h17a3 3 0 1 1-2.500 4.500M2 18h8.500a2.300 2.300 0 1 1-2 3.300" fill="none" stroke="#c6d8e4" stroke-width="2.200" stroke-linecap="round"/></symbol>
+<symbol id="i-cult" viewBox="0 0 24 24"><circle cx="12" cy="5.500" r="4" fill="#ff6b3d"/><circle cx="5.500" cy="12" r="4" fill="#4fb3f6"/><circle cx="18.500" cy="12" r="4" fill="#c6d8e4"/><circle cx="12" cy="18.500" r="4" fill="#a9825a"/></symbol>
+<symbol id="i-dwelling" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" fill="#15191d" stroke="#fff" stroke-width="2.200"/></symbol>
+<symbol id="i-trading" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="1.500" fill="#15191d" stroke="#fff" stroke-width="2.200"/></symbol>
+<symbol id="i-temple" viewBox="0 0 24 24"><path d="M12 3 21.500 20h-19z" fill="#15191d" stroke="#fff" stroke-width="2.200" stroke-linejoin="round"/></symbol>
+<symbol id="i-stronghold" viewBox="0 0 24 24"><path d="M12 2.500 21.500 9.500 18 20.500H6L2.500 9.500z" fill="#15191d" stroke="#fff" stroke-width="2.200" stroke-linejoin="round"/></symbol>
+<symbol id="i-sanctuary" viewBox="0 0 24 24"><path d="M8 2.500h8l5.500 5.500v8L16 21.500H8L2.500 16V8z" fill="#15191d" stroke="#fff" stroke-width="2.200" stroke-linejoin="round"/></symbol>
+<symbol id="i-town" viewBox="0 0 24 24"><path d="M2 21V11l4.500-4L11 11V6l5.500-4L22 6v15z" fill="#ffd166" stroke="#8a6112" stroke-linejoin="round"/><path d="M5 14h3M14.500 9h4M14.500 13h4" stroke="#8a6112" stroke-width="1.800"/></symbol>
+<symbol id="i-bridge" viewBox="0 0 24 24"><path d="M1.500 9h21v4H20v6h-3a5 5 0 0 0-10 0H4v-6H1.500z" fill="#c9a27a" stroke="#6b4a2a"/></symbol>
+</svg>
+<header>
+  <b>hexterra</b><span id="status"></span><span style="flex:1"></span>
+  <label title="What the network of the bots thinks of the game and of your moves"><input type="checkbox" id="eval"> Show evaluation</label>
+  <label title="The bots wait before every turn until you press Next move"><input type="checkbox" id="pause"> Bots step by step</label>
+  <button id="undo">Undo my last move</button><button id="restart" title="The same setup and seat again">Restart this game</button><button id="new">New game</button>
+</header>
+<main>
+  <div>
+    <section><svg id="board" role="group" aria-label="Board"></svg></section>
+    <section><h2>Player boards</h2><div id="tabs" class="tabs"></div><div id="boards"></div></section>
+    <section><div id="table" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:18px"></div></section>
+  </div>
+  <div>
+    <section><div id="last" hidden></div><div id="ask" aria-live="polite"></div><div id="hint" hidden></div><div id="options"></div></section>
+    <section><h2>What happened since your turn</h2><div id="news"></div></section>
+    <section id="outlook" hidden><h2>Evaluation by the bots' network</h2><div id="opinion"></div></section>
+    <section><h2>Players</h2><div id="players"></div></section>
+    <section><details><summary>All moves of this game</summary><div id="log"></div></details></section>
+  </div>
+</main>
+<dialog id="setup">
+  <form method="dialog">
+    <h2>New game against three bots</h2>
+    <label>Your seat <select id="seat"><option value="0">1 (starts)</option><option value="1">2</option><option value="2">3</option><option value="3">4</option><option value="random">Random</option></select></label>
+    <label><input type="checkbox" id="random"> Deal factions at random</label>
+    <label>Setup number (optional) <input id="seed" type="number" min="0" max="999999999" style="width:120px"></label>
+    <div class="row"><button class="main" value="ok">Start</button><button value="cancel">Cancel</button></div>
+  </form>
+</dialog>
+<dialog id="again">
+  <form method="dialog">
+    <h2>Restart this game</h2>
+    <p>You start over with the same setup and the same seat.<br>The moves you made in this game are lost.</p>
+    <div class="row"><button class="main" value="ok">Restart</button><button value="cancel">Cancel</button></div>
+  </form>
+</dialog>
+<script>
+"use strict";
+const COLORS = ["#d9b64a","#a5714a","#5b5a6e","#4a86c5","#58a066","#a3adb5","#cf6257"];
+const TERRAIN = ["yellow","brown","black","blue","green","gray","red"];
+const CULTS = ["Fire","Water","Earth","Air"];
+const KINDS = ["Dwelling","Trading house","Temple","Stronghold","Sanctuary"];
+const GROUPS = [["choice","Choices"],["faction","Factions"],["card","Bonus cards"],["power","Shared power actions"],
+  ["special","Special actions"],["track","Advance"],["priest","Send a priest"],["pass","Pass and take"],["convert","Convert (free)"],["end",""]];
+const $ = id => document.getElementById(id);
+const el = (tag, props = {}, ...kids) => {
+  const e = Object.assign(document.createElement(tag), props);
+  e.append(...kids);
+  return e;
+};
+const svg = (tag, attrs, ...kids) => {
+  const e = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  e.append(...kids);
+  return e;
+};
+// Words that become icons. The word stays available as a tooltip.
+const WORDS = [["coin", "coins?"], ["worker", "workers?"], ["priest", "priests?"], ["power", "power"], ["vp", "vp"],
+  ["spade", "spades?|digging"], ["ship", "shipping"], ["fire", "fire"], ["water", "water"], ["earth", "earth"], ["air", "air"], ["cult", "cults?"],
+  ["dwelling", "dwellings?"], ["trading", "trading houses?"], ["temple", "temples?"], ["stronghold", "strongholds?"], ["sanctuary", "sanctuary"],
+  ["town", "towns?"], ["bridge", "bridge"]];
+const FIND = new RegExp(`\\b(?:(\\d+) )?(${WORDS.map(w => w[1]).join("|")}|${TERRAIN.join("|")})\\b`, "gi");
+const EXACT = WORDS.map(([id, words]) => [id, new RegExp(`^(?:${words})$`, "i")]);
+function icon(id, label) {
+  const e = el("span", { className: "ic", title: label });
+  e.setAttribute("role", "img");
+  e.setAttribute("aria-label", label);
+  e.append(svg("svg", { viewBox: "0 0 24 24" }, svg("use", { href: "#i-" + id })));
+  return e;
+}
+function terrain(k) {
+  const e = el("span", { className: "ic", title: TERRAIN[k] });
+  e.setAttribute("role", "img");
+  e.setAttribute("aria-label", TERRAIN[k]);
+  e.append(svg("svg", { viewBox: "0 0 24 24" }, svg("polygon", { points: corners(12, 12, 6, 11), fill: COLORS[k], stroke: "#0008" })));
+  return e;
+}
+/** A sentence with icons in place of the words the game is about. */
+function rich(text) {
+  text = text.replace(/convert (.+?) to (.+?)(?=$|,)/g, "$1 → $2").replace(/^power (\d): /i, "$1 power: ");
+  const out = el("span");
+  let at = 0;
+  for (const m of text.matchAll(FIND)) {
+    out.append(text.slice(at, m.index));
+    const k = TERRAIN.indexOf(m[2].toLowerCase());
+    const hit = k < 0 && EXACT.find(([, re]) => re.test(m[2]));
+    const pic = k >= 0 ? terrain(k) : icon(hit[0], m[2]);
+    out.append(m[1] ? el("span", { className: "nb" }, m[1] + "\u2009", pic) : pic);
+    at = m.index + m[0].length;
+  }
+  out.append(text.slice(at));
+  return out;
+}
+const chip = (text, cls = "") => el("span", { className: "chip " + cls }, rich(text));
+
+let g = null, picked = null, busy = false;
+
+const R = 30, W = Math.sqrt(3) * R;
+const center = ([r, c]) => [W * (c + 0.5 + (r % 2) / 2) + 4, R * (1.5 * r + 1) + 4];
+const hexName = ([r, c]) => "ABCDEFGHI"[r] + (c + 1);
+const corners = (x, y, n, size, turn = 0) => Array.from({ length: n }, (_, k) => {
+  const a = Math.PI * (2 * k / n + turn);
+  return (x + size * Math.sin(a)).toFixed(1) + "," + (y - size * Math.cos(a)).toFixed(1);
+}).join(" ");
+const label = i => i === g.human ? "You" : "Bot " + (i + 1);
+const who = i => g.players[i].faction ? `${label(i)} (${g.players[i].faction})` : label(i);
+const swatch = i => {
+  const d = el("span", { className: "dot" });
+  d.style.background = g.players[i].faction ? COLORS[g.players[i].color] : "#444";
+  return d;
+};
+
+async function call(path, method = "POST") {
+  const r = await fetch(path, { method });
+  if (!r.ok) throw new Error("server said " + r.status);
+  const next = await r.json();
+  if (next.hexes) { g = next; picked = null; draw(); }
+}
+async function choose(i) {
+  if (busy) return;
+  busy = true;
+  try { await call(`/move?v=${g.version}&i=${i}`); } catch (e) { lost(); }
+  busy = false;
+}
+const lost = () => { $("status").textContent = "The game program is not answering. Is it still running?"; };
+
+function draw() {
+  readNews();
+  if (hint && hint.version !== g.version) hint = null;
+  drawStatus(); drawLast(); drawHint(); drawBoard(); drawOptions(); drawNews(); drawOutlook(); drawPlayers(); drawBoards(); drawLog(); drawTable();
+}
+
+function drawStatus() {
+  $("status").textContent = g.over ? "Game over" :
+    `${g.round ? "Round " + g.round + " of 6" : "Setup"} · ${g.mover === g.human ? "your move" : who(g.mover) + (g.waits ? " is next" : " is thinking…")} · setup ${g.seed}`;
+  $("undo").disabled = !g.undo;
+  $("pause").checked = g.paused;
+}
+
+/** In step-by-step mode: the latest turn of a bot, and the answers to it. */
+const latest = () => g.paused ? news.slice(news.findLastIndex(s => numbers.has(s))).filter(() => numbers.size) : [];
+function drawLast() {
+  $("last").hidden = !latest().length;
+  $("last").replaceChildren(...latest().filter(s => s.seat < 0 || words(s).some(t => t !== "end turn")).map(stepLine));
+}
+function nextMove() {
+  if (busy || !g || !g.waits) return;
+  busy = true;
+  call(`/next?v=${g.version}`).catch(lost).finally(() => { busy = false; });
+}
+
+function piece(kind, x, y) {
+  if (kind === 0) return svg("circle", { cx: x, cy: y, r: 10, class: "piece" });
+  if (kind === 1) return svg("rect", { x: x - 11, y: y - 11, width: 22, height: 22, rx: 2, class: "piece" });
+  if (kind === 2) return svg("polygon", { points: corners(x, y + 2, 3, 17), class: "piece" });
+  if (kind === 3) return svg("polygon", { points: corners(x, y, 5, 16), class: "piece" });
+  return svg("polygon", { points: corners(x, y, 8, 15, 1 / 8), class: "piece" });
+}
+
+// ---- what happened: steps since the person's last turn of their own
+
+/** Answers to someone else's turn do not count as a turn. */
+const isReply = t => /^(accept|decline) power$|^stop$|^end turn$/.test(t);
+const words = s => g.log.slice(s.from, s.to).map(([, , t]) => t);
+let steps = [], news = [], numbers = new Map(), look = null;
+
+/** The steps, with the separate clicks of one of the person's turns as one. */
+function readSteps() {
+  const out = [];
+  g.steps.forEach((s, k) => {
+    const last = out[out.length - 1], views = s.judged ? [s.judged] : [];
+    if (last && s.seat === g.human && last.seat === g.human) {
+      last.to = s.to;
+      last.hexes = [...last.hexes, ...s.hexes];
+      last.change = last.change.map((a, i) => { const b = s.change[i]; return a && b ? [a[0].map((x, j) => x + b[0][j]), a[1], b[2]] : a || b; });
+      last.outlook = s.outlook;
+      last.views.push(...views);
+    } else out.push({ ...s, views, before: k ? g.steps[k - 1].outlook : null });
+  });
+  return out;
+}
+
+function readNews() {
+  steps = readSteps();
+  const turn = steps.reduce((at, s, k) => s.seat === g.human && !words(s).every(isReply) ? k : at, 0);
+  news = steps.slice(turn);
+  numbers = new Map();
+  // Big steps of the bots get a number, which the map shows too.
+  news.forEach(s => { if (s.seat >= 0 && s.seat !== g.human && !words(s).every(isReply)) numbers.set(s, numbers.size + 1); });
+}
+
+/** What someone did, as part of a sentence. */
+const SAID = [[/^upgrade /, "upgraded "], [/^build /, "built a dwelling on "], [/^place /, "placed a dwelling on "], [/^transform (\S+) to (\w+)/, "turned $1 into $2"], [/ and build$/, " and built a dwelling"],
+  [/^priest to (\w+) for (\d)/, "sent a priest to $1: $2 steps"], [/: 1 steps$/, ": 1 step"], [/^power (\d): (.+)/, "took the power action $2 for $1 power"], [/^2 workers: bridge/, "paid 2 workers for a bridge"],
+  [/^advance /, "advanced "], [/^accept /, "took "], [/^decline /, "declined "], [/^favor (\d+) /, "took favor tile $1 "], [/^town (\d) /, "founded a town: tile $1 "], [/^found town/, "founded a town"],
+  [/^bonus card (step|spade)/, "used the pass tile: $1"], [/^favor tile step/, "used the favor tile: step"], [/^stronghold: /, "used the stronghold: "], [/^free /, "used the stronghold: free "], [/^ride to /, "used the stronghold: free dwelling on "],
+  [/^sandstorm /, "used the stronghold: sandstorm on "], [/^step on /, "stepped up on "], [/^ordain (\d) workers/, "turned $1 workers into priests"], [/^turned 1 workers into priests/, "turned 1 worker into a priest"], [/^pass, take (\d+)/, "passed and took pass tile $1"], [/^pass$/, "passed"], [/^bonus (\d+)/, "took pass tile $1"],
+  [/^faction /, "chose the "], [/^stop$/, "left the rest"]];
+const past = t => SAID.reduce((x, [a, b]) => x.replace(a, b), t);
+
+/** A change in signs and icons: "+2 VP −3 coins". */
+function result([a, before, after]) {
+  const out = [], put = (n, id, label) => { if (n) out.push(el("span", { className: "nb " + (n > 0 ? "up" : "down") }, (n > 0 ? "+" : "−") + Math.abs(n) + "\u2009", icon(id, label))); };
+  put(a[0], "vp", "Victory points"); put(a[1], "coin", "Coins"); put(a[2], "worker", "Workers"); put(a[3], "priest", "Priests");
+  // Power moves between bowls: name the amount if it only went one way.
+  if (String(before) !== String(after)) {
+    const sum = b => b[0] + b[1] + b[2], worth = b => b[1] + 2 * b[2], d = worth(after) - worth(before);
+    if (sum(before) === sum(after) && d > 0) put(d, "power", "Power gained");
+    else if (sum(before) === sum(after) && before[1] === after[1]) put(d / 2, "power", "Power spent");
+    else out.push(el("span", { className: "nb", title: "Power bowls before and after" }, icon("power", "Power bowls"), ` ${before.join("·")} → ${after.join("·")}`));
+  }
+  CULTS.forEach((c, k) => put(a[6 + k], c.toLowerCase(), c));
+  return el("div", { className: "got" }, ...out);
+}
+
+function stepLine(s) {
+  const box = el("div", {});
+  if (s.seat < 0) {
+    box.className = "between";
+    box.append(el("b", {}, s.title + (s.title === "Final scoring" ? "" : ` after round ${s.round}`).replace(" after round 0", " for round 1")));
+    s.change.forEach((c, i) => { if (c) { const r = result(c); r.prepend(token(i)); box.append(r); } });
+    return box;
+  }
+  const all = words(s), first = [], main = [];
+  all.forEach(t => {
+    if (t === "end turn" || t === "stop" && all.length > 1) return;
+    if (!/^(burn|convert)/.test(t)) main.push(t);
+    else if (first.length && first[first.length - 1][0] === t) first[first.length - 1][1]++;
+    else first.push([t, 1]);
+  });
+  const nr = numbers.get(s), reply = all.every(isReply);
+  const said = el("span", { className: "said" });
+  said.append(token(s.seat), " ", el(reply ? "span" : "b", {}, label(s.seat)), " ");
+  main.forEach((t, k) => said.append(k ? ", then " : "", rich(past(t))));
+  if (first.length) said.append(el("span", { className: "extra" }, main.length ? " · first " : "", ...first.map(([t, n], k) => el("span", {}, k ? ", " : "", n > 1 ? n + "× " : "", rich(t)))));
+  const body = el("div", {}, said);
+  s.change.forEach((c, i) => {
+    if (!c) return;
+    const r = result(c);
+    if (i !== s.seat) r.prepend(token(i));
+    body.append(r);
+  });
+  if (showing() && s.outlook && s.before && !reply) {
+    const d = s.outlook[s.seat][1] - s.before[s.seat][1];
+    body.append(el("div", { className: "opinion", title: "Change in the lead the network expects for this player at the end" }, "Expected lead now ", el("b", {}, signed(s.outlook[s.seat][1])), Math.abs(d) < 0.05 ? "" : el("span", { className: d < 0 ? "down" : "up" }, ` (${signed(d)})`)));
+  }
+  if (showing()) s.views.forEach(v => body.append(opinion(v)));
+  box.className = "step" + (reply ? " sub" : "") + (s.seat === g.human ? " mine" : "");
+  if (!reply) {
+    const t = el("span", { className: nr ? "nr" : "" }, nr ? String(nr) : "");
+    if (nr) t.style.borderColor = COLORS[g.players[s.seat].color];
+    box.append(t);
+  } else box.style.display = "block";
+  box.append(body);
+  box.onmouseenter = () => { look = s.hexes; markLook(); };
+  box.onmouseleave = () => { look = null; markLook(); };
+  return box;
+}
+
+// ---- the network's opinion, only if the person wants to see it
+
+const showing = () => $("eval").checked;
+const signed = x => (x < -0.05 ? "−" : x > 0.05 ? "+" : "±") + Math.abs(x).toFixed(1);
+const CLOSE = 0.5;
+function opinion([loss, best]) {
+  if (loss < CLOSE) return el("div", { className: "opinion" }, "The network likes your choice.");
+  const main = best.filter(t => !/^(burn|convert)|^end turn$/.test(t));
+  return el("div", { className: "opinion" }, "The network liked this better, by ", el("b", {}, loss.toFixed(1)), " points: ", ...main.map((t, k) => el("span", {}, k ? ", then " : "", rich(t))));
+}
+/** Black pieces are too dark for a line on this background. */
+const lineColor = i => g.players[i].color === 2 ? "#8f8bb5" : COLORS[g.players[i].color];
+
+// ---- advice, only when asked for
+
+let hint = null;
+/** The moves of an option in words: what to convert first, then the rest. */
+function inWords(moves) {
+  const first = new Map(), rest = [];
+  for (const t of moves) /^(burn|convert)/.test(t) ? first.set(t, (first.get(t) || 0) + 1) : rest.push(t);
+  const main = rest.filter(t => t !== "end turn");
+  if (!main.length) main.push(...(first.size ? ["only convert"] : []), "end turn");
+  const before = [...first].map(([t, n]) => (n > 1 ? n + "x " : "") + t).join(", ");
+  return [el("span", {}, ...main.map((t, k) => el("span", {}, k ? ", then " : "", rich(k ? t : t[0].toUpperCase() + t.slice(1))))),
+    before ? el("div", { className: "extra" }, "first ", rich(before)) : ""];
+}
+async function askHint(method) {
+  const version = g.version;
+  try {
+    const r = await fetch(`/hint?v=${version}`, { method });
+    if (!r.ok) throw new Error("server said " + r.status);
+    const next = await r.json();
+    // The game may have gone on in the meantime.
+    if (g.version !== version || next.version !== version) return;
+    const news = !hint || hint.done !== next.done || JSON.stringify(hint.best) !== JSON.stringify(next.best);
+    hint = next;
+    drawHint();
+    if (news) drawBoard();
+  } catch (e) { lost(); }
+}
+function drawHint() {
+  const box = $("hint");
+  box.hidden = !g.hints || g.over || g.mover !== g.human;
+  if (box.hidden) return;
+  if (!hint) {
+    if (!box.querySelector("button")) box.replaceChildren(el("button", { onclick: () => askHint("POST"), title: "The bots' network thinks about your move, for a minute at most" }, "Show best move"));
+    return;
+  }
+  const [top, ...others] = hint.best, lead = a => el("span", { className: "lead" }, signed(a.lead));
+  others.sort((a, b) => b.lead - a.lead);
+  const state = hint.done ? "Best move found" : `Thinking… ${Math.min(hint.seconds, hint.most)} of at most ${hint.most} seconds`;
+  box.replaceChildren(el("div", { className: "extra" }, state));
+  box.lastChild.setAttribute("role", "status");
+  if (!top) return;
+  box.append(el("div", { className: "best" }, hint.done ? "" : "So far: ", ...inWords(top.moves)));
+  if (others.length || hint.best[0].lines) box.append(el("div", { className: "extra" }, "Expected lead at the end ", lead(top), `, with ${Math.round(top.own)} points for you`));
+  if (!others.length) { box.append(el("div", { className: "extra" }, "It is your only option.")); return; }
+  box.append(el("details", { open: open.others, ontoggle: e => { open.others = e.target.open; } }, el("summary", {}, hint.done && top.lead - others[0].lead < 1 ? "Next best (too close to call)" : "Next best"),
+    ...others.map(a => el("div", { className: "other" }, lead(a), el("div", {}, ...inWords(a.moves))))));
+}
+const open = { others: true };
+
+function drawOutlook() {
+  $("outlook").hidden = !showing();
+  if (!showing()) return;
+  const box = $("opinion"), seen = steps.filter(s => s.outlook);
+  if (!seen.length) { box.replaceChildren(el("div", { className: "extra" }, "Nothing to say yet: this needs a trained network and everyone's faction.")); return; }
+  const now = seen[seen.length - 1].outlook, rank = [0, 1, 2, 3].sort((a, b) => now[b][1] - now[a][1]);
+  const table = el("table", { className: "outlook" }, el("tr", {}, ...["Player", "Points now", "Expected at the end", "Expected lead"].map(t => el("th", {}, t))),
+    ...rank.map(i => el("tr", {}, el("td", {}, token(i), " ", label(i)), el("td", {}, String(g.players[i].vp)), el("td", {}, now[i][0].toFixed(0)), el("td", {}, el("b", {}, signed(now[i][1]))))));
+  box.replaceChildren(table, el("p", { className: "extra", style: "margin:10px 0 2px" }, "Expected lead over the average of the others, in points" + (g.over ? ". Dashed: how it really ended" : "")), chart(seen));
+  const misses = steps.flatMap(s => s.views.filter(v => v[0] >= CLOSE).map(v => [v, s])).sort((a, b) => b[0][0] - a[0][0]).slice(0, 3);
+  if (misses.length) box.append(el("details", { open: g.over }, el("summary", {}, "Your choices it liked least"), ...misses.map(([v, s]) =>
+    el("div", { style: "margin-top:6px" }, el("span", { className: "now" }, s.round ? `Round ${s.round}: ` : "Setup: "), "you ", ...words(s).filter(t => !/^(burn|convert)|^end turn$/.test(t)).map((t, k) => el("span", {}, k ? ", then " : "", rich(past(t)))), opinion(v)))));
+  box.append(el("div", { className: "extra", style: "margin-top:6px" }, "A quick look without reading ahead, so it can be wrong. The bots do read ahead before they move."));
+}
+
+function chart(seen) {
+  // Once the game is over, what really came out gets a place of its own. The
+  // last steps say the same, so the lines stop before those.
+  const real = g.over ? seen[seen.length - 1].outlook : null;
+  const same = s => s.outlook.every((o, i) => o[1] === real[i][1]);
+  if (real) { seen = [...seen]; while (seen.length > 1 && same(seen[seen.length - 1])) seen.pop(); }
+  const W0 = 460, H0 = 190, L = 34, Rt = real ? 78 : 44, T = 8, B = 20, n = seen.length, xEnd = W0 - 44;
+  const all = seen.flatMap(s => s.outlook.map(o => o[1])).concat(real ? real.map(o => o[1]) : []), most = Math.max(10, ...all.map(Math.abs)), top = Math.ceil(most / 10) * 10;
+  const x = k => n < 2 ? L : L + (W0 - L - Rt) * k / (n - 1), y = v => T + (H0 - T - B) * (top - v) / (2 * top);
+  const pic = svg("svg", { viewBox: `0 0 ${W0} ${H0}`, tabindex: 0, role: "img", "aria-label": "Expected lead of every player during the game; arrow keys move through it" });
+  for (const v of [-top, -top / 2, 0, top / 2, top]) pic.append(svg("line", { x1: L, x2: real ? xEnd : W0 - Rt, y1: y(v), y2: y(v), class: v ? "axis" : "zero" }),
+    svg("text", { x: L - 5, y: y(v) + 4, class: "tick", "text-anchor": "end" }, (v < 0 ? "−" : v > 0 ? "+" : "") + Math.abs(v)));
+  let end = -99;
+  seen.forEach((s, k) => {
+    if (k && s.round === seen[k - 1].round || !s.round) return;
+    pic.append(svg("line", { x1: x(k), x2: x(k), y1: T, y2: H0 - B, class: "axis" }));
+    if (x(k) - end > 34) { pic.append(svg("text", { x: x(k) + 3, y: H0 - 6, class: "tick" }, "R" + s.round)); end = x(k); }
+  });
+  const seats = [0, 1, 2, 3];
+  if (real) {
+    pic.append(svg("text", { x: xEnd, y: H0 - 6, class: "tick", "text-anchor": "middle" }, "End"));
+    seats.forEach(i => pic.append(svg("line", { x1: L, x2: xEnd, y1: y(real[i][1]), y2: y(real[i][1]), class: "result", stroke: lineColor(i) })));
+  }
+  seats.forEach(i => pic.append(svg("polyline", { points: seen.map((s, k) => x(k).toFixed(1) + "," + y(s.outlook[i][1]).toFixed(1)).join(" "), class: "line", stroke: lineColor(i) })));
+  // Player numbers at the ends; a thin line leads to those that had to move.
+  const ends = seats.map(i => ({ i, at: y((real || seen[n - 1].outlook)[i][1]) })).sort((a, b) => a.at - b.at);
+  ends.forEach((e, k) => { e.y = Math.max(e.at, T + 8, k ? ends[k - 1].y + 18 : 0); });
+  for (let k = 3; k >= 0; k--) ends[k].y = Math.min(ends[k].y, k < 3 ? ends[k + 1].y - 18 : H0 - B - 4);
+  ends.forEach(e => pic.append(svg("line", { x1: (real ? xEnd : x(n - 1)) + 2, y1: e.at, x2: W0 - 22, y2: e.y, class: "axis" }),
+    svg("circle", { cx: W0 - 14, cy: e.y, r: 8, fill: COLORS[g.players[e.i].color] }),
+    svg("text", { x: W0 - 14, y: e.y + 4, class: "numtext", style: g.players[e.i].color === 2 ? "fill:#fff" : "" }, String(e.i + 1))));
+  if (real) seats.forEach(i => pic.append(svg("circle", { cx: xEnd, cy: y(real[i][1]), r: 4, class: "end", fill: lineColor(i) })));
+  const cross = svg("line", { y1: T, y2: H0 - B, class: "cross", visibility: "hidden" }), out = el("div", { className: "readout" }), hint = "Point at the chart to see every value.";
+  out.textContent = hint;
+  pic.append(cross);
+  let at = n - 1;
+  const show = k => {
+    at = Math.max(0, Math.min(real ? n : n - 1, k));
+    const s = seen[at], cx = s ? x(at) : xEnd;
+    cross.setAttribute("x1", cx); cross.setAttribute("x2", cx); cross.setAttribute("visibility", "visible");
+    if (!s) {
+      out.replaceChildren(el("div", { className: "got" }, ...seats.map(i => el("span", { className: "nb" }, token(i), " ", el("b", {}, signed(real[i][1]))))),
+        el("div", { className: "extra" }, "How the game really ended. Expected just before the last pass: ", seats.map(i => `${i + 1}: ${signed(seen[n - 1].outlook[i][1])}`).join(", ") + "."));
+      return;
+    }
+    out.replaceChildren(el("div", { className: "got" }, ...seats.map(i => el("span", { className: "nb" }, token(i), " ", el("b", {}, signed(s.outlook[i][1])), real ? el("span", { className: "extra" }, ` (ended ${signed(real[i][1])})`) : ""))),
+      el("div", { className: "extra" }, s.round ? `Round ${s.round}: ` : "Setup: ", s.seat < 0 ? s.title : el("span", {}, label(s.seat), " ", ...words(s).filter(t => !/^(burn|convert)|^end turn$/.test(t)).map((t, j) => el("span", {}, j ? ", then " : "", rich(past(t)))))));
+  };
+  const hide = () => { cross.setAttribute("visibility", "hidden"); out.textContent = hint; };
+  pic.onpointermove = e => {
+    const b = pic.getBoundingClientRect(), px = (e.clientX - b.left) / b.width * W0;
+    show(real && px > (x(n - 1) + xEnd) / 2 ? n : Math.min(n - 1, Math.round((px - L) / (W0 - L - Rt) * (n - 1))));
+  };
+  pic.onpointerleave = hide;
+  pic.onblur = hide;
+  pic.onkeydown = e => { const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (d) { e.preventDefault(); show(at + d); } };
+  return el("div", {}, pic, out);
+}
+
+function drawNews() {
+  const box = $("news");
+  // Ending a turn on its own is not worth a line.
+  box.replaceChildren(...news.filter(s => showing() && s.views.length || s.seat < 0 || words(s).some(t => t !== "end turn")).map(stepLine));
+  if (!news.length) box.append(el("div", { className: "extra" }, "Nothing yet."));
+  else if (numbers.size) box.append(el("div", { className: "extra" }, "White squares with a number are on the map too. Point at a line to light up its hexes."));
+}
+
+/** Lights up the hexes of the step under the mouse. */
+function markLook() {
+  document.querySelectorAll(".look").forEach(e => e.remove());
+  (look || []).forEach(h => { const [x, y] = center(g.hexes[h]); $("board").append(svg("polygon", { points: corners(x, y, 6, R - 1), class: "look" })); });
+}
+
+function drawBoard() {
+  const at = new Map();
+  g.options.forEach((o, i) => o.at.forEach(h => at.set(h, [...(at.get(h) || []), i])));
+  const b = $("board"), newest = latest()[0];
+  b.setAttribute("viewBox", `0 0 ${(W * 13 + 8).toFixed(0)} ${R * 14 + 8}`);
+  b.replaceChildren();
+  g.hexes.forEach((hex, h) => {
+    const [r, c, color, owner, kind, town] = hex, [x, y] = center(hex), river = color < 0;
+    const moves = at.get(h);
+    const text = hexName(hex) + (river ? ", river" : ", " + TERRAIN[color]) + (owner >= 0 ? `: ${KINDS[kind]} of ${who(owner)}` : "") + (town ? ", in a town" : "");
+    const cell = svg("g", { class: (moves ? "can " : "") + (picked === h ? "picked" : "") }, svg("title", {}, text),
+      svg("polygon", { points: corners(x, y, 6, R - 1.5), class: "hex", fill: river ? "var(--river)" : COLORS[color] }),
+      svg("text", { x, y: y + R - 7, class: "name" + (river ? " wet" : "") }, hexName(hex)));
+    if (owner >= 0) {
+      cell.append(piece(kind, x, y - 2), svg("text", { x, y: y + 3, class: "who" }, String(owner + 1)));
+      if (town) cell.append(svg("circle", { cx: x + 15, cy: y - 14, r: 4, class: "town" }));
+    }
+    const by = news.filter(s => numbers.has(s) && s.hexes.includes(h));
+    if (by.length) cell.append(svg("polygon", { points: corners(x, y, 6, R - 6), class: "new" + (by.includes(newest) ? " last" : "") }));
+    by.slice(-2).forEach((s, k) => cell.append(
+      svg("rect", { x: x - 25 + 19 * k, y: y - 25, width: 17, height: 17, rx: 4, class: "num", stroke: COLORS[g.players[s.seat].color] }),
+      svg("text", { x: x - 16.5 + 19 * k, y: y - 12.5, class: "numtext" }, String(numbers.get(s)))));
+    if (moves) {
+      const act = () => {
+        if (moves.length === 1 && g.options[moves[0]].kind === "place") choose(moves[0]);
+        else { picked = picked === h ? null : h; drawBoard(); drawOptions(); }
+      };
+      cell.setAttribute("tabindex", 0);
+      cell.setAttribute("role", "button");
+      cell.setAttribute("aria-label", text);
+      cell.onclick = act;
+      cell.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); act(); } };
+    }
+    b.append(cell);
+  });
+  if (hint && hint.best.length && g.mover === g.human) hint.best[0].hexes.forEach(h => {
+    const [x, y] = center(g.hexes[h]);
+    b.append(svg("polygon", { points: corners(x, y, 6, R - 4), class: "advice" }));
+  });
+  g.players.forEach(p => (p.bridges || []).forEach(([u, v]) => {
+    const [x1, y1] = center(g.hexes[u]), [x2, y2] = center(g.hexes[v]);
+    const cut = 0.28, pos = { x1: x1 + (x2 - x1) * cut, y1: y1 + (y2 - y1) * cut, x2: x2 - (x2 - x1) * cut, y2: y2 - (y2 - y1) * cut };
+    b.append(svg("line", { ...pos, stroke: "#fff", "stroke-width": 9, "stroke-linecap": "round", "pointer-events": "none" }),
+      svg("line", { ...pos, stroke: COLORS[p.color], "stroke-width": 6, "stroke-linecap": "round", "pointer-events": "none" }));
+  }));
+}
+
+/** A round marker with a player's number. */
+function token(i, cls = "tok") {
+  const t = el("span", { className: cls, title: who(i) }, String(i + 1));
+  t.style.background = COLORS[g.players[i].color];
+  if (TERRAIN[g.players[i].color] === "black") t.style.color = "#fff";
+  t.style.display = "inline-block";
+  t.style.textAlign = "center";
+  return t;
+}
+/** "3 coins, 2 workers" as icons, from [coins, workers, priests, power] and spades. */
+function amounts(a, spades = 0) {
+  const parts = ["coin", "worker", "priest", "power", "spade"].map((id, k) => [id, [...a, spades][k]]).filter(([, n]) => n > 0);
+  return parts.length ? el("span", {}, ...parts.map(([id, n]) => el("span", { className: "nb" }, n + "\u2009", icon(id, id), " "))) : "nothing";
+}
+
+function button(i, main) {
+  const o = g.options[i], b = el("button", { onclick: () => choose(i) }, rich(o.text[0].toUpperCase() + o.text.slice(1)));
+  if (main) b.className = "main";
+  const card = /^(?:pass, take|bonus) (\d+)/.exec(o.text);
+  if (card && g.coins[card[1] - 1]) b.append(el("small", {}, "and ", rich(`${g.coins[card[1] - 1]} coins`), " lying on it"));
+  if (o.pay) b.append(el("small", {}, "first ", rich(o.pay)));
+  return b;
+}
+
+function drawOptions() {
+  const box = $("options");
+  box.replaceChildren();
+  if (g.over) {
+    const best = Math.max(...g.players.map(p => p.vp));
+    $("ask").textContent = g.players[g.human].vp === best ? "You win!" : "Game over";
+    return;
+  }
+  if (g.waits) {
+    $("ask").textContent = `${who(g.mover)} is next`;
+    box.append(el("div", { className: "row" }, el("button", { className: "main", onclick: nextMove }, "Next move")),
+      el("div", { className: "extra" }, "Or press N. Untick “Bots step by step” above to let them play on."));
+    return;
+  }
+  if (g.mover !== g.human) { $("ask").textContent = `${who(g.mover)} is thinking…`; return; }
+  $("ask").replaceChildren(rich(g.question));
+  const all = g.options.map((o, i) => i);
+  if (picked !== null) {
+    const here = all.filter(i => g.options[i].at.includes(picked));
+    // Terraforming to your own colour first; the other colours are rarely wanted.
+    const mine = TERRAIN[g.players[g.human].color];
+    const rare = i => /^transform/.test(g.options[i].text) && !g.options[i].text.includes("to " + mine);
+    box.append(el("div", { className: "group" }, el("span", {}, "On " + hexName(g.hexes[picked])),
+      el("div", { className: "row" }, ...here.filter(i => !rare(i)).map(i => button(i)))));
+    const others = here.filter(rare);
+    if (others.length) box.append(el("details", {}, el("summary", {}, "Other colours"), el("div", { className: "row" }, ...others.map(i => button(i)))));
+  } else if (all.some(i => g.options[i].kind === "hex")) {
+    box.append(el("p", { className: "extra" }, "Click an outlined hex to build, terraform, upgrade or bridge there, or pick one of these."));
+  }
+  for (const [kind, title] of GROUPS) {
+    const mine = all.filter(i => g.options[i].kind === kind);
+    if (!mine.length) continue;
+    const group = el("div", { className: "group" });
+    if (title) group.append(el("span", {}, title));
+    group.append(el("div", { className: "row" }, ...mine.map(i => button(i, kind === "end" && g.options[i].text === "end turn"))));
+    box.append(group);
+  }
+}
+
+// ---- the boards in front of the players
+
+const STRONG = { Nomads: "sandstorm", Giants: "2 spades", "Chaos Magicians": "two actions in a row", Swarmlings: "free trading house", Witches: "free dwelling", Auren: "2 steps on a cult" };
+/** Once-per-round actions only this player has, as [where from, what, state]. */
+function specials(p) {
+  const out = [], now = used => g.over ? "used" : p.passed || g.round === 0 ? "next round" : used ? "used" : "ready";
+  if (p.def.action) out.push(["stronghold", STRONG[p.faction], p.built[3] ? now(p.used[0]) : "not built"]);
+  if (p.card === 0) out.push(["pass tile", "1 spade", now(p.used[1])]);
+  if (p.card === 1) out.push(["pass tile", "1 step on a cult", now(p.used[1])]);
+  if (p.favors.includes(5)) out.push(["favor tile", "1 step on a cult", now(p.used[2])]);
+  return out;
+}
+function specialChips(p) {
+  return specials(p).map(([from, what, state]) => {
+    const cls = state === "ready" ? "ready" : state === "used" ? "used" : "locked";
+    return el("span", { className: "sp " + cls, title: `From the ${from}` }, el("span", {}, from === "stronghold" ? "Stronghold: " : from === "pass tile" ? "Pass tile: " : "Favor tile: ", rich(what)), el("i", {}, state));
+  });
+}
+
+let shown = "me";
+function drawBoards() {
+  const tab = (key, ...inside) => {
+    const b = el("button", { onclick: () => { shown = key; drawBoards(); } }, ...inside);
+    b.setAttribute("aria-pressed", shown === key);
+    return b;
+  };
+  const rest = g.order.filter(i => i !== g.human);
+  $("tabs").replaceChildren(tab("me", token(g.human), " You"), ...rest.map(i => tab(i, token(i), " ", who(i))), tab("all", "All four"));
+  const list = shown === "all" ? [g.human, ...rest] : [shown === "me" ? g.human : shown];
+  $("boards").replaceChildren(...list.map(playerBoard));
+}
+
+function playerBoard(i) {
+  const p = g.players[i], box = el("div", { className: "pb" });
+  if (!p.faction) { box.append(el("div", { className: "extra" }, `${label(i)}: no faction yet`)); return box; }
+  const d = p.def, color = COLORS[p.color];
+  box.style.borderColor = color;
+  box.append(el("h3", {}, token(i), " ", who(i), p.passed && !g.over ? " · passed" : ""));
+  const part = (name, note, ...inside) => box.append(el("div", { className: "part" }, el("div", {}, name, note ? el("span", { className: "extra" }, note) : ""), el("div", { className: "slots" }, ...inside)));
+  const price = ([w, c]) => el("span", {}, `${w}\u2009`, icon("worker", "workers"), ` ${c}\u2009`, icon("coin", "coins"));
+
+  const actions = specialChips(p);
+  if (p.faction === "Engineers") actions.push(el("span", { className: "sp " + (p.bridges.length < 3 ? "ready" : "used") }, el("span", {}, rich("2 workers: bridge")), el("i", {}, p.bridges.length < 3 ? "any turn" : "all 3 built")));
+  part("Special actions", "once per round", ...(actions.length ? actions : [el("span", { className: "extra" }, "none")]));
+  part("Faction", "", el("div", {}, rich(d.power), el("div", { className: p.built[3] ? "" : "extra" }, icon("stronghold", "Stronghold"), " ", p.built[3] ? "" : "(not built) ", rich(d.stronghold))));
+
+  // As on the real board: a building on the map uncovers its income.
+  const ids = ["dwelling", "trading", "temple", "stronghold", "sanctuary"];
+  const notes = ["", "twice the coins without a neighbour", "each with a favor tile", "", "with a favor tile"];
+  ids.forEach((id, k) => {
+    const spots = d.tracks[k].map((gain, n) => {
+      const on = n < p.built[k], e = el("div", { className: "spot" + (on ? " on" : ""), title: on ? "Built: this is income every round" : "Not built yet" }, on ? icon(id, KINDS[k]) : "", gain.some(x => x) ? amounts(gain) : "–");
+      if (on) e.style.background = color;
+      return e;
+    });
+    if (!k && d.base) spots.unshift(el("div", { className: "spot on", style: "background:#3e4a56", title: "Income without any dwelling" }, "always", amounts([0, d.base, 0, 0])));
+    part(el("span", {}, icon(id, KINDS[k]), ` ${KINDS[k]} `, el("b", {}, `${p.built[k]}/${d.tracks[k].length}`)), el("span", {}, price(d.cost[k]), notes[k] ? " · " + notes[k] : ""), ...spots);
+  });
+  if (p.next) part("Income", `for round ${g.round + 1}, as it is now`, amounts(p.next.regular), p.next.card ? "" : el("span", { className: "extra" }, " plus the new pass tile"));
+
+  if (d.maxShip) {
+    part(el("span", {}, icon("ship", "Shipping"), " Shipping"), p.level < d.maxShip ? el("span", {}, "next: 1\u2009", icon("priest", "priest"), " 4\u2009", icon("coin", "coins")) : "at the end",
+      ...Array.from({ length: d.maxShip + 1 }, (_, n) => {
+        const vp = p.faction === "Mermaids" ? n : n + 1;
+        return el("div", { className: "spot wide" + (n === p.level ? " at" : "") }, String(n), n > p.level ? el("span", { className: "nb" }, `+${vp}\u2009`, icon("vp", "VP")) : "");
+      }), p.ship > p.level ? el("span", { className: "now" }, `+1 from the pass tile: range ${p.ship}`) : "");
+  } else part(el("span", {}, icon("ship", "Shipping"), " Shipping"), "", el("span", { className: "extra" }, "cannot ship"));
+  const each = p.faction === "Darklings" ? el("span", {}, "1\u2009", icon("priest", "priest"), " per ", icon("spade", "spade")) : null;
+  if (each) part(el("span", {}, icon("spade", "Digging"), " Digging"), "", each);
+  else part(el("span", {}, icon("spade", "Digging"), " Digging"), p.dig < d.maxDig ? el("span", {}, "next: 1\u2009", icon("priest", "priest"), " 2\u2009", icon("worker", "workers"), ` ${d.digCoins}\u2009`, icon("coin", "coins")) : "at the end",
+    ...Array.from({ length: d.maxDig + 1 }, (_, n) => el("div", { className: "spot wide" + (n === p.dig ? " at" : "") }, el("span", { className: "nb" }, `${3 - n}\u2009`, icon("worker", "workers"), " per ", icon("spade", "spade")), n > p.dig ? el("span", { className: "nb" }, "+6\u2009", icon("vp", "VP")) : "")));
+  const away = n => [0, 1, 2, 3, 4, 5, 6].filter(k => Math.min((k - p.color + 7) % 7, (p.color - k + 7) % 7) === n);
+  part("Terrain", "spades to make it home", ...(p.faction === "Giants" ? [el("span", { className: "nb" }, "2: ", ...[1, 2, 3].flatMap(away).map(terrain))]
+    : [1, 2, 3].map(n => el("span", { className: "spot wide", style: "min-height:0;flex-direction:row" }, `${n}:\u2009`, ...away(n).map(terrain)))));
+
+  part("Priests", "7 in total", ...[["in hand", p.priests, "ready"], ["in supply", 7 - p.priests - p.placed, "locked"], ["on cult tracks", p.placed, "used"]].map(([n, k, cls]) =>
+    el("span", { className: "sp " + (cls === "used" ? "locked" : cls) }, `${k}\u2009`, icon("priest", "priests"), " " + n)));
+  const tiles = p.favors.map(f => chip(g.favorNames[f]));
+  if (p.card !== null) tiles.unshift(chip("Pass tile: " + g.cardNames[p.card], "now"));
+  part("Tiles", "", ...(tiles.length ? tiles : [el("span", { className: "extra" }, "none")]));
+  return box;
+}
+
+function drawPlayers() {
+  const box = $("players");
+  box.replaceChildren();
+  const stat = (id, label, value) => el("span", { className: "nb" }, icon(id, label), " " + value);
+  for (const i of g.order) {
+    const p = g.players[i];
+    const card = el("div", { className: "player" + (i === g.mover ? " act" : "") }, el("b", {}, swatch(i), `${i + 1} ${who(i)}`), p.passed ? " · passed" : "");
+    box.append(card);
+    if (!p.faction) continue;
+    const bowls = el("span", { className: "bowls", title: "Power in bowls 1, 2 and 3; only bowl 3 can be spent" }, ...p.bowls.map(b => el("i", {}, String(b))));
+    card.append(
+      el("div", { className: "stats" }, stat("vp", "Victory points", p.vp), stat("coin", "Coins", p.coins), stat("worker", "Workers", p.workers),
+        stat("priest", "Priests in hand", p.priests), el("span", { className: "nb" }, icon("power", "Power"), " ", bowls),
+        stat("ship", "Shipping range", p.ship), stat("spade", "Digging level", p.dig), stat("town", "Towns founded", p.keys)),
+      el("div", { className: "extra" }, "Built: ", ...["dwelling", "trading", "temple", "stronghold", "sanctuary"].map((id, k) => el("span", {}, stat(id, `${KINDS[k]}: built, of all`, `${p.built[k]}/${[8, 4, 3, 1, 1][k]}`), "  ")),
+        "· ", icon("priest", "Priests"), ` ${7 - p.priests - p.placed} in supply`));
+    const own = specialChips(p);
+    if (own.length) card.append(el("div", {}, ...own));
+    if (p.next) {
+      const cult = p.next.spades || p.next.cult.some(n => n);
+      card.append(el("div", {}, el("span", { className: "income", title: "If the round ended now" }, `Income round ${g.round + 1}: `, amounts(p.next.regular),
+        cult ? el("span", { className: "nb" }, "+ cults ", amounts(p.next.cult, p.next.spades)) : "", p.next.card ? "" : el("span", { className: "extra" }, " + new pass tile"))));
+    }
+    const tiles = el("div");
+    if (p.card !== null) tiles.append(chip(g.cardNames[p.card], "now"));
+    p.favors.forEach(f => tiles.append(chip(g.favorNames[f])));
+    card.append(tiles);
+    if (g.over) card.append(el("div", { className: "extra" }, `Final scoring: network of ${p.final[0]} gave ${p.final[1]}, cults ${p.final[2]}, resources ${p.final[3]}`));
+  }
+}
+
+function drawLog() {
+  const box = $("log");
+  box.replaceChildren();
+  let round = -1, last = null, line = null;
+  g.log.forEach(([seat, r, text]) => {
+    if (r !== round) { box.append(el("div", { className: "r" }, r ? "Round " + r : "Setup")); round = r; last = null; }
+    if (text === "end turn") { last = null; return; }
+    if (seat === last) line.append(", ", rich(text));
+    else {
+      line = el("div", {}, swatch(seat), `${label(seat)}: `, rich(text));
+      box.append(line);
+    }
+    last = seat;
+  });
+  box.scrollTop = box.scrollHeight;
+}
+
+function drawTable() {
+  const block = (title, items) => el("div", {}, el("h2", {}, title), el("ul", {}, ...items));
+  const cults = el("div", {}, ...CULTS.map((c, k) => {
+    const row = el("div", { className: "track" }, el("div", { className: "plain" }, icon(c.toLowerCase(), c)));
+    for (let n = 0; n <= 10; n++) {
+      const here = g.players.map((p, i) => i).filter(i => g.players[i].faction && g.players[i].cults[k] === n);
+      const power = { 3: 1, 5: 2, 7: 2, 10: 3 }[n];
+      const cell = el("div", { className: power ? "gain" : "", title: power ? `Reaching ${n} gives ${power} power` : `Step ${n}` }, ...(here.length ? [] : [String(n)]));
+      here.forEach(i => cell.append(token(i)));
+      row.append(cell);
+    }
+    const spaces = el("div", { className: "plain" });
+    [[3, 1, 0], [2, 3, 1]].forEach(([steps, count, kind]) => {
+      const by = g.log.filter(([, , t]) => t === `priest to ${c.toLowerCase()} for ${steps}`).map(([seat]) => seat);
+      for (let n = 0; n < count; n++) {
+        if (n >= g.spaces[k][kind]) spaces.append(el("span", { className: "slot free", title: `Free: a priest here gives ${steps} steps` }, String(steps)));
+        else if (by[n] === undefined) spaces.append(el("span", { className: "slot used", title: "Taken" }, "×"));
+        else {
+          const t = token(by[n], "slot used");
+          t.title = `Taken by ${who(by[n])} for ${steps} steps`;
+          t.style.display = "";
+          spaces.append(t);
+        }
+      }
+    });
+    row.append(spaces);
+    return row;
+  }), el("div", { className: "extra" }, "Purple lines give power. On the right are the priest spaces: green ones are free and show the steps they give, filled ones show who took them."));
+  const chips = (title, items) => el("div", {}, el("h2", {}, title), el("div", {}, ...items));
+  const key = [["dwelling", "Dwelling"], ["trading", "Trading house"], ["temple", "Temple"], ["stronghold", "Stronghold"], ["sanctuary", "Sanctuary"], ["town", "Town"],
+    ["coin", "Coin"], ["worker", "Worker"], ["priest", "Priest"], ["power", "Power"], ["vp", "Victory point"], ["spade", "Spade, digging"], ["ship", "Shipping"], ["bridge", "Bridge"],
+    ["fire", "Fire"], ["water", "Water"], ["earth", "Earth"], ["air", "Air"], ["cult", "Any cult"]];
+  const tile = (cls, what, ...state) => el("div", { className: "tile " + cls }, el("div", { className: "what" }, what), el("div", { className: "state" }, ...state));
+  const mine = g.mover === g.human && !g.over;
+  const power = g.powerNames.map((n, a) => {
+    const text = `power ${g.powerCost[a]}: ${n}`, name = rich(`${g.powerCost[a]} power → ${n}`);
+    if (g.powerUsed >> a & 1) {
+      const by = g.log.find(([, r, t]) => r === g.round && t === text);
+      return by ? tile("taken", name, "Taken by ", token(by[0])) : tile("taken", name, "Taken");
+    }
+    return mine && g.options.some(o => o.text === text) ? tile("can", name, "Free, you can take it now") : tile("", name, "Free");
+  });
+  const held = g.players.map((p, i) => [p.card, i]).filter(([b]) => b !== null && b !== undefined);
+  const cards = [...g.cards.map(b => [b, -1]), ...held].sort((a, b) => a[0] - b[0]);
+  const pass = cards.map(([b, i]) => {
+    const name = el("span", {}, `${b + 1}. `, rich(g.cardNames[b]));
+    if (i >= 0) return tile("held", name, token(i), g.players[i].passed ? " for next round" : g.round === 0 || g.round === 6 ? " has it" : " has it until they pass");
+    return tile("", name, "Free", g.coins[b] ? el("span", {}, ", with ", rich(`${g.coins[b]} coins`), " on it") : "");
+  });
+  const wide = (title, note, items) => el("div", { className: "full" }, el("h2", {}, title), el("div", { className: "tiles" }, ...items), note ? el("div", { className: "extra" }, note) : "");
+  $("table").replaceChildren(
+    wide("Power actions this round", "", power),
+    el("div", { className: "full" }, el("h2", {}, "Cult tracks"), cults),
+    wide("Pass tiles in this game", g.round === 6 ? "Nobody takes a new tile in the last round." : "", pass),
+    block("Round scoring", g.scoring.map((t, r) => {
+      const [now, later] = t.split("; "), cls = r + 1 === g.round ? "now" : r + 1 < g.round ? "gone" : "";
+      return el("li", {}, `${r + 1} `, chip(now, cls), r < 5 ? el("span", { className: "extra" }, "then ", rich(later)) : "");
+    })),
+    chips("Favor tiles left", g.favorNames.map((n, f) => chip(`${g.favorsLeft[f]}× ${n}`, g.favorsLeft[f] ? "" : "gone"))),
+    chips("Town tiles left", g.townNames.map((n, f) => chip(`${g.townsLeft[f]}× ${n}`, g.townsLeft[f] ? "" : "gone"))),
+    chips("What the icons mean", [...key.map(([id, n]) => el("span", { className: "chip" }, icon(id, n), " " + n)),
+      el("div", { className: "extra" }, "Gold dot on a piece: part of a town. Dashed outline with a number: that step under “What happened”.")]));
+}
+
+// The choice is remembered, where the browser allows it.
+try { $("eval").checked = localStorage.getItem("hexterra-eval") === "1"; } catch (e) { /* then it starts off */ }
+$("eval").onchange = () => {
+  try { localStorage.setItem("hexterra-eval", showing() ? "1" : "0"); } catch (e) { /* fine */ }
+  if (g) draw();
+};
+$("undo").onclick = () => call("/undo").catch(lost);
+$("pause").onchange = () => call(`/pause?on=${$("pause").checked ? 1 : 0}`).catch(lost);
+document.addEventListener("keydown", e => {
+  if (e.key.toLowerCase() !== "n" || e.repeat || e.ctrlKey || e.metaKey || e.altKey || document.querySelector("dialog[open]")) return;
+  nextMove();
+});
+const restart = () => call("/restart").catch(lost);
+// Nothing to lose before your first move or after the end.
+$("restart").onclick = () => g && g.undo && !g.over ? $("again").showModal() : restart();
+$("again").querySelector("form").onsubmit = e => { if (e.submitter.value === "ok") restart(); };
+$("new").onclick = () => { $("setup").returnValue = ""; $("setup").showModal(); };
+$("setup").onclose = () => {
+  if ($("setup").returnValue !== "ok") return;
+  const seed = $("seed").value;
+  const seat = $("seat").value === "random" ? Math.floor(Math.random() * 4) : $("seat").value;
+  call(`/new?seat=${seat}&random=${$("random").checked ? 1 : 0}${seed ? "&seed=" + seed : ""}`).catch(lost);
+};
+(async function poll() {
+  try {
+    if (g && hint && !hint.done && hint.version === g.version) await askHint("GET");
+    if (!busy) await call(g ? `/state?v=${g.version}&seed=${g.seed}` : "/state", "GET");
+  } catch (e) { lost(); }
+  setTimeout(poll, 400);
+})();
+</script>
+</body>
+</html>

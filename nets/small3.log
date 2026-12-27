@@ -1,0 +1,81 @@
+Sun Dec 27 08:28:57 RST 2026
+  2.0 minutes: 0.8M positions
+  4.0 minutes: 1.6M positions
+  6.0 minutes: 2.5M positions
+  8.0 minutes: 3.4M positions
+ 10.0 minutes: 4.3M positions
+ 12.0 minutes: 5.2M positions
+ 14.0 minutes: 6.1M positions
+ 16.0 minutes: 7.0M positions
+ 18.1 minutes: 7.8M positions
+ 20.1 minutes: 8.7M positions
+9013999 positions in D:/hexterra/labels-big3.dat.part
+8561453 positions to learn from, 452546 to judge by, 4306 MB
+network            epoch minutes  learning | kept apart: error  lead when played  lead in options
+nets/run3/stopped.net                         |             12.93              9.14             9.70
+256x32                 1     0.4     12.52 |             12.27             10.78            11.07
+256x32                 2     0.7     11.83 |             11.72              9.94            10.30
+256x32                 3     1.0     11.32 |             11.36              9.45             9.80
+256x32                 4     1.4     11.08 |             11.43              9.71            10.20
+256x32                 5     1.7     10.95 |             11.19              9.19             9.55
+256x32                 6     2.1     10.85 |             11.13              9.14             9.39
+256x32                 7     2.4     10.76 |             10.98              8.97             9.26
+256x32                 8     2.8     10.69 |             11.00              8.95             9.30
+256x32                 9     3.1     10.61 |             10.96              8.87             9.15
+256x32                10     3.5     10.55 |             10.89              8.86             9.22
+256x32                11     3.8     10.50 |             10.83              8.76             9.03
+256x32                12     4.1     10.45 |             10.93              8.85             9.10
+256x32                13     4.5     10.40 |             10.88              8.67             8.95
+256x32                14     4.8     10.37 |             10.86              8.66             8.99
+256x32                15     5.2     10.33 |             10.81              8.60             8.88
+256x32                16     5.5     10.30 |             10.69              8.66             8.92
+256x32                17     5.9     10.27 |             10.65              8.57             8.87
+256x32                18     6.2     10.24 |             10.63              8.52             8.81
+256x32                19     6.6     10.22 |             10.73              8.55             8.83
+256x32                20     6.9     10.19 |             10.61              8.51             8.81
+256x32                21     7.3     10.18 |             10.58              8.47             8.75
+256x32                22     7.6     10.15 |             10.57              8.50             8.76
+256x32                23     8.0     10.14 |             10.58              8.47             8.79
+256x32                24     8.3     10.12 |             10.57              8.51             8.77
+256x32                25     8.7     10.10 |             10.63              8.59             8.95
+256x32                26     9.0     10.08 |             10.52              8.41             8.71
+256x32                27     9.3     10.07 |             10.54              8.47             8.79
+256x32                28     9.7     10.06 |             10.51              8.43             8.69
+256x32                29    10.0     10.04 |             10.53              8.40             8.70
+256x32                30    10.4     10.03 |             10.48              8.41             8.66
+256x32                31    10.7     10.02 |             10.48              8.40             8.67
+256x32                32    11.1     10.01 |             10.48              8.39             8.66
+256x32                33    11.4     10.00 |             10.48              8.38             8.67
+256x32                34    11.8      9.99 |             10.45              8.34             8.63
+256x32                35    12.1      9.98 |             10.43              8.33             8.62
+256x32                36    12.5      9.97 |             10.44              8.34             8.61
+256x32                37    12.8      9.96 |             10.43              8.33             8.60
+256x32                38    13.2      9.96 |             10.46              8.38             8.63
+256x32                39    13.5      9.95 |             10.42              8.31             8.61
+256x32                40    13.9      9.94 |             10.42              8.32             8.59
+
+at its best:
+256x32                                     |             10.42              8.32             8.59
+8561453 positions to learn from, 452546 to judge by, 4306 MB
+network            epoch minutes  learning | kept apart: error  lead when played  lead in options
+1024x64                1     5.3     10.75 |             10.34              8.27             8.62
+1024x64                2    11.1      9.90 |             10.00              7.93             8.42
+1024x64                3    17.2      9.55 |              9.82              7.87             8.39
+1024x64                4    23.0      9.33 |              9.57              7.53             7.90
+1024x64                5    29.3      9.19 |              9.49              7.46             7.81
+
+at its best:
+1024x64                                    |              9.49              7.46             7.81
+nets/small3/256x32.net against nets/run3/stopped.net: 3000 games, 123 games/s
+  wins    50.3% ±0.7 (50% is even)
+  points  122.0 to 122.9, winner 139.0
+nets/small3/256x32.net against nets/run2/final.net: 3000 games, 120 games/s
+  wins    51.0% ±0.7 (50% is even)
+  points  122.5 to 122.7, winner 138.9
+nets/small3/1024x64.net against nets/run3/stopped.net: 3000 games, 111 games/s
+  wins    50.8% ±0.7 (50% is even)
+  points  123.1 to 122.9, winner 139.6
+nets/small3/1024x64.net against nets/run2/final.net: 3000 games, 137 games/s
+  wins    53.4% ±0.7 (50% is even)
+  points  124.0 to 122.5, winner 139.4
+Sun Dec 27 09:34:38 RST 2026

@@ -1,0 +1,391 @@
+# Random setup
+delete bon1
+delete bon9
+
+score score6,score7,score1,score5,score4,score8
+
+# Faction selection
+setup chaosmagicians
+setup Nomads
+setup Mermaids
+setup Darklings
+
+Nomads: Build F3
+Mermaids: Build E4
+Darklings: Build C1. Build G5 
+Mermaids: Build H4
+Nomads: Build D3. Build G4
+ChaosMagicians: Build D7
+
+# Bon9 -> Bon8
+# Bon8 -> Bon6
+
+Darklings: +Bon5
+Mermaids: +Bon6
+Nomads: +Bon4
+ChaosMagicians: +Bon8
+
+# Round 1: Income
+
+ChaosMagicians: income
+Nomads: income
+Mermaids: income
+Darklings: income
+
+start
+
+# Round 1: Turn 1
+ChaosMagicians: advance ship
+# Oops. There was an accounting mistake done here, only caught on round 6...
+ChaosMagicians: -1w
+Nomads: burn 4. Action ACT5. Build F5
+Darklings: Leech 1
+Mermaids: Dig 1. Build E5
+Nomads: Leech 1
+Darklings: Burn 4. Action ACT3
+
+# Round 1: Turn 2
+Chaosmagicians: Build D6
+Nomads: Dig 1. Build B2
+Mermaids: Upgrade E4 to TP
+Nomads: Leech 1
+Darklings: Dig 1. Build D2
+Nomads: Leech 1
+
+# Round 1: Turn 3
+Chaosmagicians: Upgrade D6 to TP
+Nomads: Build A5
+Mermaids: Burn 3. Action ACT2
+Darklings: Upgrade D2 to TP
+Nomads: Leech 1
+
+# Round 1: Turn 4
+Chaosmagicians: Burn 2. Convert 2pw to 2c. Upgrade D6 to TE. +Fav8. +Fav9
+Nomads: Pass Bon2
+Mermaids: Upgrade E4 to TE. +Fav6
+Nomads: Leech 1
+Darklings: Upgrade G5 to TP
+Nomads: Leech 2
+
+# Round 1: Turn 5
+Chaosmagicians: Pass Bon4
+Mermaids: send p to Water
+Darklings: Upgrade G5 to TE. +FAV7
+Nomads: Leech 2
+
+# Round 1: Turn 6
+Mermaids: Action FAV6. +WATER
+Darklings: Pass Bon3
+
+# Round 1: Turn 7
+Mermaids: Pass Bon5
+
+# Round 2: income
+
+Chaosmagicians: income
+Nomads: income
+Mermaids: income. Transform G3 to blue. Transform F2 to blue
+Darklings: income
+
+start
+
+# Round 2: Turn 1
+Nomads: Burn 1. Action ACT4
+Mermaids: Burn 2. Action ACT5. Build F4
+Darklings: Dig 1. Build E2
+Chaosmagicians: send p to Air
+
+# Round 2: Turn 2
+Nomads: Upgrade D3 to TP
+Darklings: Leech 3
+Mermaids: Leech 2
+Mermaids: Build F2
+Darklings: Leech 1
+Darklings: Upgrade D2 to TE. +FAV8
+Nomads: Leech 2
+Chaosmagicians: Burn 2. Action ACT6. Build E8. Transform C5 to red
+
+# Round 2: Turn 3
+Nomads: Upgrade D3 to SH
+Darklings: Leech 3
+Mermaids: Leech 2
+Mermaids: Burn 2. Convert 2pw to 2c. Upgrade E5 to TP
+Nomads: Leech 1
+Darklings: Action ACT2
+Chaosmagicians: Burn 1. Convert pw to c. Build G2 
+
+# Round 2: Turn 4
+Nomads: Leech 1
+Mermaids: Leech 1
+Nomads: Action ACTN. Build E6
+Mermaids: Leech 3
+Mermaids: Action FAV6. +EARTH
+Darklings: Pass Bon8
+Chaosmagicians: Pass Bon3
+
+# Round 2: Turn 5
+Nomads: Action Bon2. +FIRE
+Mermaids: send p to Earth
+
+# Round 2: Turn 6
+Nomads: Pass Bon6
+Mermaids: Pass Bon2
+
+# Round 3: income
+
+Chaosmagicians: income
+Nomads: income
+Mermaids: income
+Darklings: income
+
+start
+
+# Round 3: Turn 1
+Darklings: Dig 1. Build G6.
+Chaosmagicians: Upgrade G2 to TP
+Nomads: Leech 1
+Mermaids: Leech 1
+Nomads: Action ACTN. Build F6
+Darklings: Leech 3
+Mermaids: Action ACT4
+
+# Round 3: Turn 2
+Darklings: Dig 1. Convert 2pw to 2c. Build F7
+Nomads: Leech 1
+Chaosmagicians: Upgrade G2 to TE. +Fav7. +Fav11
+# Oops. This power leech was dropped in the accounting
+# Nomads: Leech 1
+Mermaids: Leech 1
+Nomads: Dig 1. Build D4
+Mermaids: Upgrade E4 to SA. +Fav5. +TW2
+
+# Round 3: Turn 3
+Darklings: Dig 1. Build H7
+Chaosmagicians: send p to Earth
+Nomads: Upgrade F6 to TP
+Mermaids: Build G3
+
+# Round 3: Turn 4
+Darklings: Dig 1. Convert 2pw to 2c. Build I10
+Chaosmagicians: Leech 1
+Chaosmagicians: Pass Bon5
+Nomads: Convert pw to c. Upgrade F5 to TP
+Darklings: Leech 2
+Mermaids: Action Bon2. +Earth
+
+# Round 3: Turn 5
+Darklings: Convert 2pw to 2c. Build E10. +TW3
+Nomads: Pass Bon7
+Mermaids: Action FAV6. +EARTH
+
+# Round 3: Turn 6
+Darklings: send p to EARTH
+Mermaids: Pass Bon3
+
+# Round 3: Turn 7
+Darklings: Pass Bon2
+
+# Round 4: income
+
+Chaosmagicians: income
+Nomads: income
+Mermaids: income
+Darklings: income
+
+start
+
+# Round 4: Turn 1
+Chaosmagicians: Action ACT6. Build E7. Transform I7 to red
+Nomads: Leech 2
+Mermaids: Leech 1
+Nomads: Action ACT4.
+Mermaids: send p to FIRE
+Darklings: Pass Bon6. Convert 3pw to 3c
+
+# Round 4: Turn 2
+Chaosmagicians: Build C5
+Nomads: Action ACT1. bridge D3:C2
+Mermaids: Action ACT5. Build H5
+
+# Round 4: Turn 3
+Chaosmagicians: Build I7
+Mermaids: Leech 1
+Nomads: Action ACTN. Build D5
+Chaosmagicians: Leech 2
+Mermaids: Upgrade F4 to TP
+Nomads: Leech 2
+
+# Round 4: Turn 4
+Chaosmagicians: Build I5
+Nomads: Upgrade F6 to TE. +Fav5
+Mermaids: Build H2
+
+# Round 4: Turn 5
+Chaosmagicians: Build A12
+Nomads: Upgrade F3 to TP
+Mermaids: Advance ship
+
+# Round 4: Turn 6
+Chaosmagicians: send p to FIRE
+Nomads: Upgrade D4 to TP. +TW3
+Chaosmagicians: Leech 1
+Mermaids: Action FAV6. +FIRE
+
+# Round 4: Turn 7
+Chaosmagicians: Pass Bon2. Convert pw to 1c
+Nomads: Pass Bon8
+Mermaids: Upgrade H4 to TP. +TW2
+Chaosmagicians: Leech 1
+
+# Round 4: Turn 8
+Mermaids: Pass Bon7
+
+# Round 5: income
+
+Chaosmagicians: income
+Nomads: income
+Mermaids: income
+Darklings: income
+
+# Retroactive fixup for income phase snafu 
+Nomads: +1c. -1vp
+
+start
+
+# Round 5: Turn 1
+Darklings: Burn 1. Action ACT4
+Chaosmagicians: Action ACT1. Bridge E8:D6
+Nomads: Action ACTN. Build C2. +TW5. Convert 2pw to 2c
+Mermaids: Convert 2pw to 2c. Upgrade E5 to TE. +FAV1
+
+# Round 5: Turn 2
+Darklings: Upgrade D2 to SA. +FAV10
+Chaosmagicians: Action ACT5. Build B6
+Nomads: Upgrade F6 to SA. +FAV12. +TW5.
+Mermaids: Upgrade H4 to SH.
+Chaosmagicians: Leech 1
+
+# Round 5: Turn 3
+Darklings: send p to Earth
+Chaosmagicians: send p to Fire
+Nomads: Upgrade F3 to TE. +FAV4
+Chaosmagicians: Leech 2
+Mermaids: Convert 2pw to 2c. Build I4
+Chaosmagicians: Leech 1
+
+# Round 5: Turn 4
+Darklings: Upgrade C1 to TP
+Chaosmagicians: Convert 2w to 2c. Upgrade D6 to SA. +FAV5. +FAV3
+Nomads: Action ACT2
+Mermaids: Action FAV6. +FIRE
+
+# Round 5: Turn 5
+Darklings: Dig 2. Build E9
+Chaosmagicians: Leech 1
+Chaosmagicians: Action Bon2. +WATER
+Nomads: Pass Bon3
+Mermaids: Convert p to w. burn 1. Convert 3pw to 3c. Upgrade I4 to TP
+Chaosmagicians: Leech 1
+
+# Round 5: Turn 6
+Darklings: Upgrade C1 to SH. +TW1. Convert 3w to 3p.
+Chaosmagicians: send p to Air
+Mermaids: Pass Bon4.
+
+# Round 5: Turn 7
+Darklings: send p to earth
+Chaosmagicians: Convert 2pw to 2c. Convert 2w to 2c. Advance ship
+
+# Round 5: Turn 8
+Darklings: Convert p to w. Pass Bon7
+Chaosmagicians: Pass Bon6
+
+# Round 6: income
+
+Chaosmagicians: income
+Nomads: income
+Mermaids: income
+Darklings: income
+
+start
+
+# Round 6: Turn 1
+Nomads: Action ACT4
+Mermaids: Action ACT5. Dig 1. Build H3
+Darklings: send p to earth
+Chaosmagicians: Action ACT1. Bridge B6:C5
+
+# Round 6: Turn 2
+Nomads: send p to AIR
+Mermaids: send p to Water
+Darklings: Convert pw to c. send p to earth
+Chaosmagicians: Upgrade E8 to TP. +TW1
+Nomads: Leech 1
+
+# Round 6: Turn 3
+Nomads: send p to AIR
+Mermaids: Action FAV6. +Earth
+Darklings: Upgrade F7 to TP
+Chaosmagicians: Upgrade E8 to TE. +Fav2. +Fav10
+Nomads: Leech 1
+
+# Round 6: Turn 4
+Nomads: send p to Water
+Mermaids: Dig 1. Build I2
+Darklings: Convert 1pw to 1c. Upgrade F7 to Te. +FAV12.
+Chaosmagicians: send p to Water
+
+# Round 6: Turn 5
+Nomads: Action ACT2
+Mermaids: Convert 1p to 1c. Burn 1. Convert 2pw to 2c. Upgrade H3 to TP. +TW4. Convert 2pw to 2c
+Darklings: Convert 3w to 3c. Upgrade E2 to trading post
+Mermaids: Leech 1.
+Chaosmagicians: Convert 2pw to 2c. Upgrade D7 to TP. 
+Darklings: Leech 2
+
+# Round 6: Turn 6
+Nomads: Advance ship
+Mermaids: pass
+Darklings: Dig 1. Transform E11 to black. convert 1 power to 1 coin. 
+Chaosmagicians: Convert 3 power to 3 coins. convert 3w to 3c. upgrade c5 to tp. +TW4
+
+# Round 6: Turn 7
+Nomads: Advance ship
+Darklings: Dig 1. Transform D8 to black
+Chaosmagicians: Convert 2pw to 2c. Dig 1. Build B4
+
+# Round 6: Turn 8
+Nomads: Action ACTN. Build A6
+Darklings: Dig 1. Transform G7 to brown
+Chaosmagicians: Burn 1. Convert 2pw to 2c. Build A9
+
+# Round 6: Turn 9
+Nomads: Advance ship
+Darklings: Convert 2 workers to 2 coins. Upgrade G6 to TP. 
+Chaosmagicians: send p to water
+
+# Round 6: Turn 10
+Nomads: Build B1
+Darklings: Convert 3 power to 3 coins. Upgrade E10 to TP.
+Chaosmagicians: Pass
+
+# Round 6: Turn 11
+Nomads: Convert 1 power to 1 coin. Upgrade E6 to Trading post
+Darklings: Convert 3 power to 3 coins. Upgrade E9 to TP. 
+
+# Round 6: Turn 12
+# 
+Nomads: Burn 1. Convert 2pw to 2c. convert 1w to 1c. Upgrade D5 to TP.
+Darklings: Pass
+
+Nomads: Pass
+
+# Final scoring
+
+Chaosmagicians: +16vp. +12vp
+Nomads: +1vp. +12vp. +18vp
+Mermaids: +1vp. +18vp. +6vp
+Darklings:  +10vp.
+
+
+

@@ -1,0 +1,35 @@
+== equal thinking time
+nets/sizes/1024x64.net@100 against nets/sizes/256x32.net@290: 360 games, 1 games/s
+  wins    52.2% ±2.4 (50% is even)
+  points  116.6 to 115.7, winner 132.9
+== other luck, seed 2
+256x32                                     |             36.84             27.15            13.13
+512x32                                     |             34.46             25.36            11.30
+== small network, four times the practice
+256x32                32     9.8     24.64 |             31.92             24.27             9.94
+256x32                33     9.9     24.58 |             32.15             23.72             9.76
+256x32                34    10.1     24.50 |             31.49             23.86            10.22
+256x32                35    10.7     24.40 |             31.35             23.64             9.97
+256x32                36    10.9     24.34 |             31.38             23.64             9.91
+256x32                37    11.2     24.28 |             31.31             23.70             9.69
+256x32                38    11.4     24.21 |             31.43             23.62             9.81
+256x32                39    11.9     24.13 |             31.37             23.79             9.72
+256x32                40    12.1     24.08 |             31.33             23.62             9.83
+
+at its best:
+256x32                                     |             31.31             23.70             9.69
+nets/sizes/seed2/512x32.net against nets/sizes/256x32.net: 1800 games, 72 games/s
+  wins    55.0% ±1.1 (50% is even)
+  points  114.8 to 112.3, winner 130.8
+nets/sizes/seed2/512x32.net against nets/sizes/seed2/256x32.net: 1800 games, 90 games/s
+  wins    59.4% ±1.0 (50% is even)
+  points  115.6 to 111.3, winner 130.5
+nets/sizes/1024x64.net against nets/sizes/seed2/256x32.net: 1800 games, 147 games/s
+  wins    63.8% ±1.0 (50% is even)
+  points  117.6 to 110.6, winner 131.5
+nets/sizes/1024x64.net against nets/sizes/long/256x32.net: 1800 games, 93 games/s
+  wins    42.1% ±1.1 (50% is even)
+  points  115.0 to 117.4, winner 133.1
+nets/sizes/long/256x32.net against nets/sizes/256x32.net: 1800 games, 92 games/s
+  wins    65.0% ±1.0 (50% is even)
+  points  118.7 to 110.5, winner 132.7

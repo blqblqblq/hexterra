@@ -1,0 +1,16 @@
+target/
+big/.venv/
+big/*.exe
+__pycache__/
+*.part
+
+# Logs of short trials.
+nets/rehearsal.log
+nets/big4-test*.log
+
+# Of the networks only the finished ones that are still in use.
+nets/*/*
+!nets/run2/final.net
+!nets/run3/stopped.net
+!nets/big2/final.pt
+!nets/big3/final.pt
