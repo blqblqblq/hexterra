@@ -160,6 +160,8 @@ meant to play well without reading ahead. `big/model.py` is the network,
 games. Unlike the small network it sees who owns every building, where bridges
 are, what each player can reach and how far their area could grow.
 
+<img src="images/big-network.png" width="600" alt="Diagram of the big network: 77 land hexes, 4 players and the rest become 82 tokens, which go through 8 transformer layers. One part then judges the position with 5 answers per player, the other scores all possible moves at once.">
+
 It learns from two kinds of games: very many quick ones by a small network, the
 teacher, and games in which it plays itself. Only few positions of each game are
 used, or it learns them by heart. Every five minutes the state is saved in
