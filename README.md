@@ -127,7 +127,9 @@ equal time: `match nets/a.net@100ms nets/b.net@100ms`.
 The network predicts how many more points a player will score and how many the
 opponents will score on average. Bots play for the difference.
 
-## Where the rules leave room
+## The finer points of the rules
+
+How the engine handles situations that players often ask about:
 
 - Follow-ups resolve in a fixed order: town tile, favor tile, neighbours'
   power, then stronghold effects.
