@@ -580,6 +580,40 @@ fn round_end() {
 }
 
 #[test]
+fn passing_sets_the_order() {
+    for pass_order in [true, false] {
+        let cfg = Config { pass_order, convert_after_action: false, ..Config::new(4) };
+        let mut s = State::new(&cfg, &mut Rng::new(5));
+        let mut buf = MoveList::new();
+        while s.phase != Phase::Actions {
+            s.legal_moves(&mut buf);
+            s.apply(buf[0]);
+        }
+        // Players 0 and 2 do something first, 1 and 3 pass at once.
+        let mut waits = [true, false, true, false];
+        let mut passed = vec![];
+        while passed.len() < 4 {
+            let i = s.to_move();
+            s.legal_moves(&mut buf);
+            let pass = *buf.iter().find(|m| matches!(m, Move::Pass(_))).unwrap_or(&buf[0]);
+            let other = buf.iter().find(|m| matches!(m, Move::SendPriest { .. } | Move::Upgrade { .. }));
+            if waits[i] && matches!(pass, Move::Pass(_)) {
+                waits[i] = false;
+                s.apply(*other.expect("something to do"));
+                continue;
+            }
+            s.apply(pass);
+            if matches!(pass, Move::Pass(_)) {
+                passed.push(i);
+                assert!(passed.len() == 4 || s.passed_after(i) == Some(passed.len() - 1));
+            }
+        }
+        assert_eq!(passed, [1, 3, 0, 2]);
+        assert_eq!(s.order[..4], if pass_order { [1, 3, 0, 2] } else { [1, 2, 3, 0] });
+    }
+}
+
+#[test]
 fn final_scoring() {
     let mut s = start(&[WITCHES, GIANTS, ALCHEMISTS]);
     put(&mut s, 0, "E1", DWELLING);

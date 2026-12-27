@@ -15,6 +15,7 @@ import torch.nn.functional as F
 
 SCALE = 40.0  # points per unit of output
 PER_PLAYER, SHARED = 87, 88
+PASSED = 58  # of a player: 1 if they have passed, or 2 for the first to pass, 3 ...
 OUTLOOK = 2  # per player: the largest area with one more building
 GROW, WIN, AREA, CULTS, SIZE = range(5)  # the answers per player
 SIZES = 10.0  # buildings per unit of SIZE
@@ -177,10 +178,10 @@ class Far(nn.Module):
 
 
 class BigNet(nn.Module):
-    def __init__(self, layout, dim=256, layers=8, heads=8, hidden=None, outlook=0, answers=2, chooses=False, far=False):
+    def __init__(self, layout, dim=256, layers=8, heads=8, hidden=None, outlook=0, answers=2, chooses=False, far=False, order=False):
         super().__init__()
         self.shape = dict(dim=dim, layers=layers, heads=heads, hidden=hidden or 4 * dim)
-        self.shape.update(outlook=outlook, answers=answers, chooses=chooses, far=far)
+        self.shape.update(outlook=outlook, answers=answers, chooses=chooses, far=far, order=order)
         self.outlook = outlook
         self.lands, n = layout.lands, layout.lands + 5
         self.hex = nn.Linear(16 + 30 + 1 + 4 + 4, dim)
@@ -206,6 +207,9 @@ class BigNet(nn.Module):
         if far:
             self.far, self.farther = Far(layout), nn.Linear(Far.SIZE, dim, bias=False)
             nn.init.zeros_(self.farther.weight)
+        if order:  # of passing, which is that of the next round
+            self.passes = nn.Linear(4, dim, bias=False)
+            nn.init.zeros_(self.passes.weight)
         if chooses:
             nn.init.zeros_(self.chooser.score.weight)
             for m in (self.chooser.code, self.chooser.what):
@@ -234,13 +238,15 @@ class BigNet(nn.Module):
         # The same for all players.
         p = self.scale[: 4 * PER_PLAYER].view(4, -1)
         p.copy_(p.amin(0).expand(4, -1).clone())
+        p[:, PASSED] = 1
 
-    def grown(self, layout, far=False):
+    def grown(self, layout, far=False, order=False):
         """The same network with the outlook as input, all five answers and the
         part that compares options. It starts out ignoring the first, with zeros
         for new answers and with every option equal."""
         new = BigNet(layout, **{**self.shape, "outlook": OUTLOOK, "answers": 5, "chooses": True,
-                                 "far": far or self.shape.get("far", False)})
+                                 "far": far or self.shape.get("far", False),
+                                 "order": order or self.shape.get("order", False)})
         new.to(self.place.device)
         old, state = self.state_dict(), new.state_dict()
         for k, v in state.items():
@@ -269,6 +275,8 @@ class BigNet(nn.Module):
         ground, built, reach = x[:, :n].long(), x[:, n : 2 * n].long(), x[:, 2 * n : 3 * n]
         home, dense = x[:, 3 * n : 3 * n + 4].long(), x[:, 3 * n + 4 :].float()
         whole = dense[:, : 4 * PER_PLAYER].view(-1, 4, PER_PLAYER)
+        place = whole[..., PASSED, None] == 2 + torch.arange(4, device=x.device)
+        whole[..., PASSED] = whole[..., PASSED].clamp(max=1)
         dense, more = dense[:, : len(self.scale)] * self.scale, dense[:, len(self.scale) :] / 16
         spades = self.wheel[(ground & 7)[:, :, None], home[:, None, :]].flatten(2)
         what = F.one_hot((ground >> 3) * 6 + (built & 7), 30)
@@ -285,6 +293,8 @@ class BigNet(nn.Module):
         if self.outlook:
             players = torch.cat([players, more.view(-1, 4, self.outlook)], 2)
         players = self.player(players)
+        if self.shape["order"]:
+            players = players + self.passes(place.to(players.dtype))
         shared = self.shared(dense[:, 4 * PER_PLAYER :])[:, None]
         t = torch.cat([hexes, players, shared.to(players.dtype)], 1) + self.place
         if to_move:

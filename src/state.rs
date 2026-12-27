@@ -20,8 +20,8 @@ pub struct Config {
     pub players: usize,
     /// Factions in seat order. Empty: players choose at the start.
     pub factions: Vec<u8>,
-    /// Next round's order follows the order of passing. Off (as in the base
-    /// rules): the first to pass starts, then clockwise.
+    /// Next round's order follows the order of passing, as in competitive
+    /// games. Off: the first to pass starts, then clockwise.
     pub pass_order: bool,
     /// Let players burn and convert after their action, before the next
     /// player's turn. Allowed by the rules; turning it off saves one decision
@@ -31,7 +31,7 @@ pub struct Config {
 
 impl Config {
     pub fn new(players: usize) -> Self {
-        Config { players, factions: vec![], pass_order: false, convert_after_action: true }
+        Config { players, factions: vec![], pass_order: true, convert_after_action: true }
     }
 }
 
@@ -633,6 +633,10 @@ impl State {
         }
         m
     }
+    /// How many passed before this player in this round, if they have passed.
+    pub fn passed_after(&self, seat: usize) -> Option<usize> {
+        self.passes[..self.n_passed as usize].iter().position(|&s| s as usize == seat)
+    }
     /// Direct neighbours of `h`, including across anyone's bridge.
     #[inline(always)]
     fn neighbours(&self, h: u8) -> Mask {
@@ -798,9 +802,10 @@ impl State {
                 self.push(Pending::CultistReward { player: i as u8 });
             }
             let n = self.n as usize;
-            // Reversed, so the next player clockwise decides first.
+            let at = self.order[..n].iter().position(|&s| s as usize == i).unwrap();
+            // Reversed, so the next player in turn order decides first.
             for k in (1..n).rev() {
-                let q = if i + k >= n { i + k - n } else { i + k };
+                let q = self.order[if at + k >= n { at + k - n } else { at + k }] as usize;
                 let amount = self.seats[q].power_value(near) as u8;
                 if amount > 0 {
                     self.push(Pending::Leech { player: q as u8, amount });

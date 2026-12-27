@@ -106,6 +106,14 @@ networks copy its judgement (about an hour, log `nets/small3.log`).
   own shortlist of 4, and only the one look. Before those: decisions learned,
   error, points lost per decision by that look (first choice, best of 4).
 
+## Turn order (changed 27 Dec 2026)
+Next round's order is the order of passing (`Config::pass_order`, now the
+default). Everything up to and including big4, its games and its matches used
+clockwise order. All games for big5 use the new one. In records, input 58 of a
+player is 0, 1 (passed, old games), or 2 to 5 (passed first to fourth); only
+networks trained with `--order` see the difference. Saved games of the board
+without `passOrder` open with the old order.
+
 ## What we learned
 - **Variety beats everything.** big1 learned its recent games by heart: error 8.6
   on games just seen, 23.7 on unseen ones. Using 1 in 15 to 27 positions per

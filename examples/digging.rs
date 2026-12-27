@@ -23,7 +23,7 @@ fn main() {
     let (games, temp): (usize, f32) = (a[1].parse().unwrap(), a[2].parse().unwrap());
     let mut rng = Rng::new(seed);
     let f = random_factions(&mut rng);
-    let mut s = State::new(&Config { factions: f, ..Config::new(4) }, &mut rng);
+    let mut s = State::new(&Config { factions: f, pass_order: false, ..Config::new(4) }, &mut rng);
     let (mut first, mut second) = (None, None);
     let mut digs = 0;
     for t in &log {

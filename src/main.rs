@@ -20,7 +20,8 @@ hexterra sim  [options]     random games as a speed test
   --think SECONDS    how long a trained network reads ahead per decision
                      (default 1; 0 plays at once)
   --seed N           repeatable setup and bots
-  --pass-order       next round's turn order follows the order of passing
+  --clockwise        next round the first to pass starts, then clockwise;
+                     normally the order follows the order of passing
   --seconds N        sim: how long to run (default 5)
   --threads N        sim: default is every core
   --fast             sim: no conversions after an action";
@@ -64,7 +65,7 @@ fn parse(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
             "--seed" => a.seed = num(value()?)?,
             "--seconds" => a.seconds = num(value()?)?.max(1),
             "--threads" => a.threads = (num(value()?)? as usize).max(1),
-            "--pass-order" => a.cfg.pass_order = true,
+            "--clockwise" => a.cfg.pass_order = false,
             "--fast" => a.cfg.convert_after_action = false,
             "--factions" => {
                 for name in value()?.split(',') {

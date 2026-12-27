@@ -16,9 +16,9 @@ use std::sync::Arc;
 fn inputs_show_the_board() {
     let land: Vec<u8> = Bits(LAND).collect();
     let (mut x, mut list, mut bridges, mut towns) = (vec![0u8; INPUT], vec![], 0, 0);
-    let mut wider = 0;
+    let (mut wider, mut ranks) = (0, 0);
     let mut f = Features::default();
-    for seed in 0..12 {
+    for seed in 0..40 {
         let mut rng = Rng::new(seed);
         let mut s = State::new(&config(random_factions(&mut rng)), &mut rng);
         let mut t = Thinker::default();
@@ -57,6 +57,10 @@ fn inputs_show_the_board() {
                 }
                 assert_eq!(dense[k * PER_PLAYER + 14] as i16, p.vp.clamp(0, 255));
                 assert_eq!(dense[k * PER_PLAYER + 16], p.workers);
+                // Who passed, and in which order.
+                let rank = s.passed_after((seat + k) % 4).map_or(0, |n| n as u8 + 2);
+                assert_eq!(dense[k * PER_PLAYER + 58], if p.passed { rank } else { 0 });
+                ranks |= 1 << rank;
                 // The largest area with one more building, by trying them all.
                 let near = (0..HEXES).filter(|&h| {
                     x[2 * LANDS..3 * LANDS]
@@ -89,6 +93,7 @@ fn inputs_show_the_board() {
         }
     }
     assert!(bridges > 0 && towns > 0 && wider > 0, "{bridges} {towns} {wider}");
+    assert_eq!(ranks & 0b111101, 0b111101);
 }
 
 #[test]

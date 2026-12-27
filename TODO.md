@@ -75,6 +75,15 @@
       small transformer with a `Chooser`, on the graphics card; copying it into
       the old kind of small network did not work.
 
+## Next: big5
+- [ ] Games by big4 in `D:/hexterra/positions/big4/for-training-big5`, most moves
+      after one look (`big/play.py --sparse 8`), with big3 and big3-openings in
+      half of the games. What counts is the number of games, not of positions:
+      big4 learned by heart from 43,500 games of big3 and its own.
+- [ ] Train with `--order` and only games in the new turn order.
+- [ ] Measure what the new turn order does to how well big4 judges positions.
+- [ ] The distances (`--far`) did not help in 45 minutes: 49.9% ±0.9.
+
 ## Next: factions and auction
 - [ ] If the areas are still too small there: use more setups with one
       neighbouring pair in the next training (now 15% of the games).

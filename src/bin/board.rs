@@ -106,6 +106,7 @@ struct Game {
     seed: u64,
     /// Whether the person chooses a faction, rather than being dealt one.
     choose: bool,
+    clockwise: bool,
     /// The bots wait before each of their turns until the person says go.
     paused: bool,
     go: bool,
@@ -195,14 +196,16 @@ impl Shared {
 }
 
 impl Game {
-    fn new(seed: u64, human: usize, choose: bool, net: Option<Bot>) -> Game {
+    /// `clockwise` is the turn order of games saved before 28 December 2026.
+    fn new(seed: u64, human: usize, choose: bool, clockwise: bool, net: Option<Bot>) -> Game {
         let mut rng = Rng::new(seed);
         let factions = if choose { vec![] } else { random_factions(&mut rng) };
-        let state = State::new(&Config { factions, ..Config::new(4) }, &mut rng);
+        let pass_order = !clockwise;
+        let state = State::new(&Config { factions, pass_order, ..Config::new(4) }, &mut rng);
         let (history, log, steps) = (vec![], vec![], vec![]);
         let (decision, paused, go) = (None, false, false);
         let version = 0;
-        Game { state, human, version, history, decision, net, log, steps, seed, choose, paused, go }
+        Game { state, human, version, history, decision, net, log, steps, seed, choose, clockwise, paused, go }
     }
     /// Plays a saved game again, from what `/state` said about it.
     fn open(text: &str, net: Option<Bot>) -> Option<Game> {
@@ -221,8 +224,9 @@ impl Game {
             .filter_map(|s| Some((number(&format!("\"a\":{s}"), "a")?, number(s, "to")?)))
             .map(|(a, b)| (a as usize, b as usize))
             .collect();
+        let clockwise = !text.contains("\"passOrder\":true");
         for choose in [false, true] {
-            let mut game = Game::new(seed, human, choose, net.clone());
+            let mut game = Game::new(seed, human, choose, clockwise, net.clone());
             let all = steps.iter().filter(|s| s.0 < s.1).all(|&(from, to)| {
                 let (mut s, mut moves) = (game.state, vec![]);
                 for text in log.get(from..to).unwrap_or(&[]) {
@@ -459,7 +463,7 @@ fn run() -> Result<(), String> {
         TcpListener::bind(("127.0.0.1", port)).map_err(|e| format!("port {port}: {e}"))?;
     let net = bot.mind().is_some().then(|| bot.clone());
     let game = match saved {
-        None => Game::new(clock() % 1_000_000_000, 0, true, net),
+        None => Game::new(clock() % 1_000_000_000, 0, true, false, net),
         Some(path) => {
             let text = std::fs::read_to_string(&path).map_err(|e| format!("{path}: {e}"))?;
             Game::open(&text, net).ok_or(format!("{path}: not a saved game"))?
@@ -590,16 +594,16 @@ fn answer(stream: TcpStream, shared: &Arc<Shared>, port: u16) -> std::io::Result
                         }
                     }
                     _ => {
-                        let (seed, seat, choose) = if path == "/restart" {
-                            (game.seed, game.human, game.choose)
+                        let (seed, seat, choose, clockwise) = if path == "/restart" {
+                            (game.seed, game.human, game.choose, game.clockwise)
                         } else {
                             let seat = number("seat").unwrap_or(0).min(3) as usize;
                             let seed = number("seed").unwrap_or_else(clock) % 1_000_000_000;
-                            (seed, seat, number("random") != Some(1))
+                            (seed, seat, number("random") != Some(1), false)
                         };
                         let (version, paused) = (game.version + 1, game.paused);
                         let net = game.net.take();
-                        *game = Game { version, paused, ..Game::new(seed, seat, choose, net) };
+                        *game = Game { version, paused, ..Game::new(seed, seat, choose, clockwise, net) };
                     }
                 }
                 if game.version != before {
@@ -896,7 +900,7 @@ fn describe(g: &Game) -> String {
     format!(
         "{{\"version\":{},\"seed\":{},\"human\":{},\"mover\":{},\"over\":{},\"round\":{},\
          \"question\":{},\"undo\":{},\"hints\":{},\"paused\":{},\"waits\":{},\"hexes\":{hexes},\"players\":{players},\
-         \"options\":{options},\"log\":{log},\"steps\":{steps},\"order\":{:?},\
+         \"options\":{options},\"log\":{log},\"steps\":{steps},\"order\":{:?},\"passOrder\":{},\
          \"scoring\":{},\"cards\":{},\"coins\":{:?},\"favorsLeft\":{:?},\"townsLeft\":{:?},\
          \"powerUsed\":{},\"spaces\":{:?},\
          \"cardNames\":{},\"favorNames\":{},\"townNames\":{},\"powerNames\":{},\"powerCost\":{:?}}}",
@@ -912,6 +916,7 @@ fn describe(g: &Game) -> String {
         g.paused,
         g.waits(),
         &s.order[..4],
+        !g.clockwise,
         list(s.scoring, |t| text(SCORING[t as usize].name)),
         list(Bits(s.bonus_free as Mask), |b| b.to_string()),
         s.bonus_coins,

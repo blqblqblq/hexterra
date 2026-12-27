@@ -145,8 +145,9 @@ How the engine handles situations that players often ask about:
 - Spades score when used. (Snellman's site also scores spades that are given up.)
 - Terraforming always takes the short way round the colour wheel.
 - Mermaids may found a town across a river hex at any time in their own turn.
-- Turn order is clockwise from the first player to pass; `--pass-order` uses
-  the order of passing instead.
+- Turn order follows the order of passing, as in most competitive games: who
+  passes second also goes second next round. With `--clockwise` the first to
+  pass starts and the others follow clockwise.
 
 Not included: expansions, promo tiles, other maps, faction auctions.
 

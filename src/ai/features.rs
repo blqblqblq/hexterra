@@ -174,7 +174,11 @@ fn player<const RAW: bool>(
     w.flag(p.has_sanctuary()); // 37
     w.bits(p.favors as u32, FAVOR_COUNT); // 49
     (0..BONUS_COUNT).for_each(|b| w.flag(p.bonus as usize == b)); // 58
-    w.flag(p.passed);
+    // The big network also gets to know in which order: 2 for the first.
+    match s.passed_after(i) {
+        Some(k) if RAW && p.passed => w.put(2.0 + k as f32),
+        _ => w.flag(p.passed),
+    }
     w.bits(p.used as u32, 3); // 62
     let inc = p.income();
     w.num(inc.coins, 0.05);
