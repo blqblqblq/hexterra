@@ -18,8 +18,9 @@ change often. `TODO.md` and `CLAUDE.md` are its working notes.
 | big3, a transformer: the best so far | `nets/big3/final.pt` | NVIDIA graphics card, with PyTorch |
 
 Without reading ahead, big3 wins about 76% of its games against hour 8 (50% is
-even, two seats each). The networks have not been tested against strong human
-players.
+even, two seats each). The author considers himself a decent Terra Mystica
+player and often loses to the bots when they get 1 second of thinking time per
+decision on an RTX 3060, although he still wins at times :)
 
     cargo run --release --bin hexterra -- play --players 3 --bots 2
     cargo run --release --bin hexterra -- play --factions witches,giants
