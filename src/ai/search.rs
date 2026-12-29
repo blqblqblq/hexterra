@@ -14,7 +14,7 @@ use super::big::{ranked, Big};
 use super::bot::{margin, won};
 use super::features::Features;
 use super::net::{Net, OUT};
-use super::plan::{plans, Plan};
+use super::plan::{is_about, plans, Plan};
 use crate::*;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
@@ -34,10 +34,13 @@ pub struct Settings {
     /// Extra points everyone imagines for each building in their largest area.
     /// A nudge for practice games: it sways choices, not what is expected.
     pub area: f32,
+    /// Lines a big network reads at the same time, at most. 0 is the old way:
+    /// 32, or fewer once a line ends where others are still being read.
+    pub group: usize,
 }
 impl Default for Settings {
     fn default() -> Self {
-        Settings { width: 12, temperature: 3.0, explore: 6.0, win: 0.0, area: 0.0 }
+        Settings { width: 12, temperature: 3.0, explore: 6.0, win: 0.0, area: 0.0, group: 128 }
     }
 }
 impl Settings {
@@ -49,6 +52,7 @@ impl Settings {
         let number = number.ok_or_else(bad)?;
         match name {
             "width" => self.width = value.parse().ok().filter(|&n| n > 0).ok_or_else(bad)?,
+            "group" => self.group = number as usize,
             "temperature" if number > 0.0 => self.temperature = number,
             "explore" if number > 0.0 => self.explore = number,
             "win" if number <= 1.0 => self.win = number,
@@ -114,6 +118,8 @@ struct Child {
     visits: f32,
     /// Threads now following a line through this option.
     busy: f32,
+    /// The group of lines in which nothing further on was left to read.
+    full: usize,
     node: Option<usize>,
     /// Every seat's result, once all lines from here are read to the end.
     exact: Option<[Value; 4]>,
@@ -163,6 +169,7 @@ impl<'a> Valuer<'a> {
                 sum: v,
                 visits: 1.0,
                 busy: 0.0,
+                full: 0,
                 node: None,
                 exact: exact_end(&list[k].after, &self.set),
             })
@@ -290,13 +297,27 @@ fn own_choice(big: &Big, ends: &[State], width: usize) -> Vec<Vec<(usize, State)
     all.iter().map(shortlist).collect()
 }
 
+/// The shortlists, by the helper or by the big network itself.
+fn choose(big: &Big, ends: &[State], width: usize, set: &Settings) -> Vec<Vec<(usize, State)>> {
+    match &big.helper {
+        Some(net) => helped(net, ends, width, set),
+        None => own_choice(big, ends, width),
+    }
+}
+
 /// Tree nodes for a group of positions, valued by the big network in one go.
 /// Only the `width` options on the shortlist get its attention.
 fn expand_all(big: &Big, ends: &[State], width: usize, set: &Settings) -> Vec<(Node, [Value; 4])> {
-    let lists = match &big.helper {
-        Some(net) => helped(net, ends, width, set),
-        None => own_choice(big, ends, width),
-    };
+    rate_all(big, ends, choose(big, ends, width, set), set)
+}
+
+/// The same for shortlists that are there already.
+fn rate_all(
+    big: &Big,
+    ends: &[State],
+    lists: Vec<Vec<(usize, State)>>,
+    set: &Settings,
+) -> Vec<(Node, [Value; 4])> {
     let asks = ends.iter().zip(&lists).flat_map(|(s, list)| {
         let open = list.iter().filter(|(_, after)| !after.is_over());
         open.map(|(_, after)| (after, s.to_move()))
@@ -325,6 +346,7 @@ fn expand_all(big: &Big, ends: &[State], width: usize, set: &Settings) -> Vec<(N
             sum: values[mover],
             visits: 1.0,
             busy: 0.0,
+            full: 0,
             node: None,
             exact: state.is_over().then_some(values),
         };
@@ -342,25 +364,251 @@ const GROUP: usize = 32;
 /// start small, because their lines do not know of each other's results.
 fn grow_big(big: &Big, s: &State, set: Settings, go_on: impl Fn(&Tree) -> bool) -> Tree {
     // A look at more options costs little if it is done only once.
-    let (root, sum) = expand_all(big, &[*s], 2 * set.width, &set).pop().unwrap();
-    let mut t = Tree { nodes: vec![root], explore: set.explore, started: 0, sum, lines: 1.0 };
-    while t.nodes.len() < 4 * MAX_NODES && t.solved(0).is_none() {
-        let size = (t.lines as usize / 2).clamp(1, GROUP);
+    let mut t = plant(big, s, &set, 2 * set.width);
+    grow_on(big, &mut t, &set, 4 * MAX_NODES, go_on);
+    t
+}
+
+/// A tree with only its first position, and so many options in it.
+fn plant(big: &Big, s: &State, set: &Settings, width: usize) -> Tree {
+    let (root, sum) = expand_all(big, &[*s], width, set).pop().unwrap();
+    let (nodes, explore) = (vec![root], set.explore);
+    Tree { nodes, explore, group: 0, spread: false, focus: vec![], started: 0, sum, lines: 1.0 }
+}
+
+/// Reads on until `go_on` says no, or until there are `most` positions or
+/// nothing is left to read: then the answer is false.
+fn grow_on(
+    big: &Big,
+    t: &mut Tree,
+    set: &Settings,
+    most: usize,
+    go_on: impl Fn(&Tree) -> bool,
+) -> bool {
+    while t.nodes.len() < most && t.solved(0).is_none() {
+        let old = set.group == 0;
+        let size = (t.lines as usize / 2).clamp(1, if old { GROUP } else { set.group });
+        t.group += 1;
         let (mut lines, mut ends, mut line) = (vec![], vec![], vec![]);
-        while lines.len() < size && go_on(&t) {
-            let Some(end) = t.reserve(&mut line) else { break };
+        while lines.len() < size && go_on(t) {
+            let end = if old { t.reserve(&mut line) } else { t.reserve_any(&mut line) };
+            let Some(end) = end else { break };
             t.started += 1;
             lines.push(line.clone());
             ends.push(end);
         }
         if lines.is_empty() {
-            break;
+            return true;
         }
-        for (line, (node, values)) in lines.iter().zip(expand_all(big, &ends, set.width, &set)) {
+        for (line, (node, values)) in lines.iter().zip(expand_all(big, &ends, set.width, set)) {
             t.add(line, node, values);
         }
     }
-    t
+    false
+}
+
+/// How often a person plays the network's first favourite, the second and so on:
+/// 313 decisions in five games of the user against big networks, smoothed.
+const PERSON: [f32; 16] = [
+    0.45, 0.13, 0.11, 0.05, 0.035, 0.035, 0.035, 0.035, 0.015, 0.015, 0.015, 0.015, 0.015, 0.015,
+    0.015, 0.015,
+];
+
+/// Positions kept at most during a game: some 2 GB, at 4 options of about 1 KB.
+const KEPT: usize = 500_000;
+/// So many more for advice, so that there is always room to compare options.
+const KEPT_FOR_ADVICE: usize = 100_000;
+
+/// What a big network read during a game, so that nothing need be read twice.
+/// It holds the values of all seats, so all bots at the table can share it.
+pub struct Memory {
+    state: State,
+    set: Settings,
+    tree: Tree,
+}
+
+impl Memory {
+    /// `person` says that a person is to move, see `follow`.
+    pub fn new(big: &Big, s: &State, set: Settings, person: bool) -> Memory {
+        Memory { state: *s, set, tree: Memory::start(big, s, &set, person) }
+    }
+
+    fn start(big: &Big, s: &State, set: &Settings, person: bool) -> Tree {
+        let width = if person { PERSON.len() } else { 2 * set.width };
+        Tree { spread: person, ..plant(big, s, set, width) }
+    }
+
+    /// Goes on to a later position and keeps what was read from there on.
+    /// Starts anew if that position was never looked into.
+    ///
+    /// If a person is to move there, all that they may well do gets its share
+    /// of the lines, not nearly everything what the network would do itself:
+    /// only lines after the move they choose are of use.
+    pub fn follow(&mut self, big: &Big, s: &State, person: bool) {
+        if self.state == *s {
+            return;
+        }
+        let fresh = Memory::start(big, s, &self.set, person);
+        self.tree = match self.tree.find(s) {
+            Some(at) => self.tree.below(at, fresh),
+            None => fresh,
+        };
+        self.state = *s;
+    }
+
+    /// Reads on while `go_on` says so. False once there is nothing more to do.
+    pub fn read(&mut self, big: &Big, go_on: impl Fn() -> bool) -> bool {
+        grow_on(big, &mut self.tree, &self.set, KEPT, |_| go_on())
+    }
+
+    /// Like the function `advise`, but it starts from what was read before, and
+    /// what it reads is kept. In each round the options read least come first,
+    /// until all have as many lines.
+    ///
+    /// `s` is the position of this memory, or one in the middle of the decision
+    /// that starts there.
+    ///
+    /// With moves `asked` about, all time goes to the plans that do that and to
+    /// a few of the best others. The best answer comes first, then the others.
+    pub fn advise(
+        &mut self,
+        big: &Big,
+        s: &State,
+        asked: &[Move],
+        time: Duration,
+        stop: &AtomicBool,
+        mut report: impl FnMut(&[Advice]),
+    ) -> Vec<Advice> {
+        let end = Instant::now() + time;
+        let mut list = vec![];
+        plans(s, &mut list);
+        let known =
+            |t: &Tree, after: &State| t.nodes[0].children.iter().position(|c| c.state == *after);
+        // Halfway a decision there may be good options that were not among the
+        // best at its start.
+        let mut new = choose(big, &[*s], OWN_ADVISED, &self.set).pop().unwrap();
+        // The ways to do what was asked, best first at a glance.
+        let mut own: Vec<Plan> =
+            list.iter().filter(|p| is_about(p.moves(), asked)).copied().collect();
+        if own.is_empty() && !asked.is_empty() {
+            own.extend(Plan::of(s, asked));
+        }
+        if own.len() > 1 {
+            let seat = s.to_move();
+            let out = Mind::Big(big).predict_plans(s, &own, seat);
+            let worth =
+                |(p, &o): (&Plan, &[f32; OUT])| Value::new(&p.after, seat, o, &self.set).worth;
+            let worths: Vec<f32> = own.iter().zip(&out).map(worth).collect();
+            own = ranked(&worths).iter().take(ASKED).map(|&k| own[k]).collect();
+        }
+        new.extend(own.iter().map(|p| (0, p.after)));
+        new.retain(|(_, after)| known(&self.tree, after).is_none());
+        if !new.is_empty() {
+            let (node, _) = rate_all(big, &[*s], vec![new], &self.set).pop().unwrap();
+            let unnamed = node.children.into_iter().map(|c| Child { plan: usize::MAX, ..c });
+            self.tree.nodes[0].children.extend(unnamed);
+        }
+
+        let find = |p: &Plan| Some((known(&self.tree, &p.after)?, *p));
+        let mut all: Vec<(usize, Plan)> = list.iter().filter_map(find).collect();
+        let mut rivals = vec![];
+        if !own.is_empty() {
+            rivals = std::mem::replace(&mut all, own.iter().filter_map(find).collect());
+            rivals.retain(|r| !is_about(r.1.moves(), asked));
+        }
+        let finalists = if own.is_empty() { FINALISTS } else { 1 };
+        let advice = |t: &Tree, &(k, plan): &(usize, Plan)| {
+            let (root, c) = (&t.nodes[0], &t.nodes[0].children[k]);
+            let value = c.exact.map_or(mean(c.sum, c.visits), |v| v[root.mover]);
+            Advice { plan, value, lines: c.visits - 1.0, exact: c.exact.is_some() }
+        };
+        // A hopeful first look is no match for what was really read.
+        let best_first = |t: &Tree, some: &mut [(usize, Plan)]| {
+            some.sort_by(|a, b| {
+                let (a, b) = (advice(t, a), advice(t, b));
+                let glance = |a: &Advice| !a.exact && a.lines < 200.0;
+                glance(&a).cmp(&glance(&b)).then(b.value.worth.total_cmp(&a.value.worth))
+            })
+        };
+        let show = |t: &Tree, all: &[(usize, Plan)], rivals: &[(usize, Plan)]| -> Vec<Advice> {
+            let (top, rest) = all.split_at(1);
+            top.iter().chain(rivals).chain(rest).map(|a| advice(t, a)).collect()
+        };
+        best_first(&self.tree, &mut all);
+        best_first(&self.tree, &mut rivals);
+        rivals.truncate(RIVALS);
+        if !own.is_empty() {
+            let keep: Vec<usize> = all.iter().chain(&rivals).map(|a| a.0).collect();
+            self.make_room(KEPT - KEPT_FOR_ADVICE, &keep);
+        }
+        let mut left = all.len();
+        while all.len() + rivals.len() > 1 {
+            report(&show(&self.tree, &all, &rivals));
+            let until = Instant::now() + share_of(left, finalists, end);
+            self.tree.focus = all[..left].iter().chain(&rivals).map(|a| a.0).collect();
+            grow_on(big, &mut self.tree, &self.set, KEPT + KEPT_FOR_ADVICE, |_| {
+                Instant::now() < until && !stop.load(Ordering::Relaxed)
+            });
+            self.tree.focus.clear();
+            best_first(&self.tree, &mut all[..left]);
+            best_first(&self.tree, &mut rivals);
+            let mut open = all[..left].iter().chain(&rivals);
+            let done = open.all(|a| advice(&self.tree, a).exact);
+            if left <= finalists || done || stop.load(Ordering::Relaxed) {
+                break;
+            }
+            left = left.div_ceil(2);
+        }
+        let all = show(&self.tree, &all, &rivals);
+        report(&all);
+        all
+    }
+
+    /// Forgets positions until there are at most `most`, if it can be done
+    /// without the options `keep` of the first position: the worst options go
+    /// first. What was found out about the options themselves stays.
+    pub fn make_room(&mut self, most: usize, keep: &[usize]) {
+        let mut size = self.size();
+        if size <= most {
+            return;
+        }
+        let worth = |c: &Child| c.sum.worth / c.visits;
+        let root = &self.tree.nodes[0].children;
+        let mut order: Vec<usize> = (0..root.len()).filter(|k| !keep.contains(k)).collect();
+        order.sort_by(|&a, &b| worth(&root[a]).total_cmp(&worth(&root[b])));
+        for k in order {
+            if size <= most {
+                break;
+            }
+            if let Some(at) = self.tree.nodes[0].children[k].node.take() {
+                size -= self.tree.count(at);
+            }
+        }
+        self.tree.nodes = self.tree.gather(0);
+    }
+
+    /// Positions looked into from here on.
+    pub fn size(&self) -> usize {
+        self.tree.nodes.len()
+    }
+
+    /// How many moves deep those positions are, on average and at most.
+    pub fn depth(&self) -> (f32, usize) {
+        let (mut level, mut depth, mut sum) = (vec![0], 0, 0);
+        loop {
+            let next = level.iter().flat_map(|&at: &usize| &self.tree.nodes[at].children);
+            level = next.filter_map(|c| c.node).collect();
+            if level.is_empty() {
+                return (sum as f32 / self.size().max(2) as f32, depth);
+            }
+            depth += 1;
+            sum += depth * level.len();
+        }
+    }
+
+    pub fn verdicts(&self) -> Vec<Verdict> {
+        self.tree.verdicts()
+    }
 }
 
 /// Options taken from the first position on, as (node, child).
@@ -369,6 +617,13 @@ type Line = Vec<(usize, usize)>;
 struct Tree {
     nodes: Vec<Node>,
     explore: f32,
+    /// The group now being put together, from 1 on.
+    group: usize,
+    /// Whether a person chooses in the first position, as in `PERSON`.
+    spread: bool,
+    /// If not empty, only these options of the first position are read, the one
+    /// with the fewest lines first.
+    focus: Vec<usize>,
     /// Lines handed out so far.
     started: usize,
     /// Sum of what the lines were worth to every seat, and how many.
@@ -377,6 +632,75 @@ struct Tree {
 }
 
 impl Tree {
+    /// The node of a position at most a few moves on, if it was looked into.
+    fn find(&self, s: &State) -> Option<usize> {
+        let mut level = vec![0];
+        for _ in 0..4 {
+            let mut next = vec![];
+            for c in level.iter().flat_map(|&at: &usize| &self.nodes[at].children) {
+                if c.state == *s {
+                    return c.node;
+                }
+                next.extend(c.node);
+            }
+            level = next;
+        }
+        None
+    }
+
+    /// How many nodes there are from this one on.
+    fn count(&self, at: usize) -> usize {
+        let (mut from, mut n) = (vec![at], 0);
+        while let Some(at) = from.pop() {
+            n += 1;
+            from.extend(self.nodes[at].children.iter().filter_map(|c| c.node));
+        }
+        n
+    }
+
+    /// Takes out a node and all that comes after it.
+    fn gather(&mut self, at: usize) -> Vec<Node> {
+        let mut old: Vec<Option<Node>> = self.nodes.drain(..).map(Some).collect();
+        let (mut from, mut nodes) = (vec![at], vec![]);
+        while let Some(&k) = from.get(nodes.len()) {
+            let mut node = old[k].take().expect("every node hangs on one option");
+            for c in &mut node.children {
+                if let Some(next) = &mut c.node {
+                    from.push(*next);
+                    *next = from.len() - 1;
+                }
+                c.full = 0;
+            }
+            nodes.push(node);
+        }
+        nodes
+    }
+
+    /// Only what comes after a node. The new first position gets the options of
+    /// `fresh`, which are more, and keeps what is known about them.
+    fn below(&mut self, at: usize, mut fresh: Tree) -> Tree {
+        let mut nodes = self.gather(at);
+        let mut known = std::mem::take(&mut nodes[0].children);
+        let mut root = fresh.nodes.pop().unwrap();
+        for c in &mut root.children {
+            if let Some(k) = known.iter().position(|x| x.plan == c.plan) {
+                *c = Child { prior: c.prior, ..known.swap_remove(k) };
+            }
+        }
+        root.children.append(&mut known);
+        nodes[0] = root;
+        Tree { started: nodes.len(), lines: nodes.len() as f32, nodes, ..fresh }
+    }
+
+    fn verdicts(&self) -> Vec<Verdict> {
+        let root = &self.nodes[0];
+        let verdict = |c: &Child| {
+            let value = c.exact.map_or(mean(c.sum, c.visits), |v| v[root.mover]);
+            Verdict { plan: c.plan, visits: c.visits, value, exact: c.exact.is_some() }
+        };
+        root.children.iter().map(verdict).collect()
+    }
+
     /// The mover's best option among those read to the end.
     fn best_exact(&self, at: usize) -> Option<[Value; 4]> {
         let node = &self.nodes[at];
@@ -394,6 +718,22 @@ impl Tree {
     /// yet to be valued. None if other threads are at every end of the line;
     /// they will be done in a moment.
     fn reserve(&mut self, line: &mut Line) -> Option<State> {
+        self.walk(line).then(|| self.take(line))
+    }
+
+    /// The same, but where every option is being read already it looks
+    /// elsewhere. None if that is so everywhere.
+    fn reserve_any(&mut self, line: &mut Line) -> Option<State> {
+        while !self.walk(line) {
+            let &(at, k) = line.last()?;
+            self.nodes[at].children[k].full = self.group;
+        }
+        Some(self.take(line))
+    }
+
+    /// Follows the most interesting line; false if it ends where nothing is
+    /// left to read now.
+    fn walk(&self, line: &mut Line) -> bool {
         line.clear();
         let mut at = 0;
         loop {
@@ -405,26 +745,40 @@ impl Tree {
             for (k, c) in node.children.iter().enumerate() {
                 let taken = c.node.is_none() && c.busy > 0.0;
                 let bonus = self.explore * c.prior * total.sqrt() / (c.visits + c.busy);
-                let score = c.sum.worth / c.visits + bonus;
-                if c.exact.is_none() && !taken && score > best.1 {
+                let mut score = c.sum.worth / c.visits + bonus;
+                if at == 0 && self.spread {
+                    let share = PERSON.get(k).copied().unwrap_or(0.01);
+                    score = -(c.visits + c.busy) / share;
+                }
+                if at == 0 && !self.focus.is_empty() {
+                    if !self.focus.contains(&k) {
+                        continue;
+                    }
+                    score = -(c.visits + c.busy);
+                }
+                let full = c.full > 0 && c.full == self.group;
+                if c.exact.is_none() && !taken && !full && score > best.1 {
                     best = (k, score);
                 }
             }
             let k = best.0;
             if k == usize::MAX {
-                return None;
+                return false;
             }
             line.push((at, k));
             match node.children[k].node {
                 Some(next) => at = next,
-                None => break,
+                None => return true,
             }
         }
+    }
+
+    fn take(&mut self, line: &Line) -> State {
         for &(at, k) in line.iter() {
             self.nodes[at].children[k].busy += 1.0;
         }
         let &(at, k) = line.last().unwrap();
-        Some(self.nodes[at].children[k].state)
+        self.nodes[at].children[k].state
     }
 
     /// Adds the position at the end of a reserved line and passes its value
@@ -487,7 +841,16 @@ fn grow(
         Mind::Big(big) => return grow_big(big, s, set, go_on),
     };
     let (root, sum) = Valuer::new(net, set).expand(s);
-    let tree = Tree { nodes: vec![root], explore: set.explore, started: 0, sum, lines: 1.0 };
+    let tree = Tree {
+        nodes: vec![root],
+        explore: set.explore,
+        group: 0,
+        spread: false,
+        focus: vec![],
+        started: 0,
+        sum,
+        lines: 1.0,
+    };
     let tree = Mutex::new(tree);
     let work = || {
         let mut valuer = Valuer::new(net, set);
@@ -553,12 +916,7 @@ pub fn study_as(mind: Mind, s: &State, budget: Budget, set: Settings) -> Vec<Ver
             grow(mind, s, set, threads.max(1), |t| open(t) && start.elapsed() < time)
         }
     };
-    let root = &tree.nodes[0];
-    let verdict = |c: &Child| {
-        let value = c.exact.map_or(mean(c.sum, c.visits), |v| v[root.mover]);
-        Verdict { plan: c.plan, visits: c.visits, value, exact: c.exact.is_some() }
-    };
-    root.children.iter().map(verdict).collect()
+    tree.verdicts()
 }
 
 /// An option as advice for a person.
@@ -577,6 +935,16 @@ const ADVISED: usize = 24;
 /// At first, for a big network that makes its own shortlists.
 const OWN_ADVISED: usize = 12;
 const FINALISTS: usize = 3;
+/// Ways to do what was asked, and other options to compare it with.
+const ASKED: usize = 6;
+const RIVALS: usize = 3;
+
+/// The time for this round, if every round gets as much.
+fn share_of(left: usize, finalists: usize, end: Instant) -> Duration {
+    let halvings = std::iter::successors(Some(left), |&n| Some(n.div_ceil(2)));
+    let rounds = 1 + halvings.take_while(|&n| n > finalists).count() as u32;
+    end.saturating_duration_since(Instant::now()) / rounds
+}
 
 /// Compares the options in `s` more fairly than `study`, which spends nearly
 /// all its time on the first favourite. Here every option gets a tree of its
@@ -618,9 +986,7 @@ pub fn advise<'a>(
     let mut all = first;
     while all.len() > 1 {
         report(&all);
-        let halvings = std::iter::successors(Some(left), |&n| Some(n.div_ceil(2)));
-        let rounds = 1 + halvings.take_while(|&n| n > FINALISTS).count() as u32;
-        let share = end.saturating_duration_since(Instant::now()) / rounds;
+        let share = share_of(left, FINALISTS, end);
         let begin = Instant::now();
         for k in 0..left {
             // Time that others did not need goes to those still to come.

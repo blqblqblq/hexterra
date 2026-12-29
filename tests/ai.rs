@@ -19,7 +19,9 @@ fn prices_are_exact() {
     let mut checked = 0;
     for seed in 0..150 {
         let mut rng = Rng::new(seed);
-        let mut s = State::new(&config(random_factions(&mut rng)), &mut rng);
+        let mut cfg = config(random_factions(&mut rng));
+        cfg.landscapes = seed % 2 == 0;
+        let mut s = State::new(&cfg, &mut rng);
         while !s.is_over() {
             s.legal_moves(&mut buf);
             let m = buf[rng.below(buf.len())];
@@ -58,6 +60,8 @@ fn plans_are_legal() {
         let factions = if seed % 5 == 0 { vec![] } else { random_factions(&mut rng) };
         let mut cfg = config(factions);
         cfg.convert_after_action = seed % 2 == 0;
+        cfg.extra = if seed % 3 == 0 { Extra::ALL } else { Extra::default() };
+        cfg.landscapes = seed % 4 < 2;
         let mut s = State::new(&cfg, &mut rng);
         let mut t = Thinker::default();
         while !s.is_over() {
@@ -458,7 +462,12 @@ fn features_are_bounded() {
     for seed in 0..12 {
         let mut rng = Rng::new(seed);
         let factions = if seed % 3 == 0 { vec![] } else { random_factions(&mut rng) };
-        let mut s = State::new(&config(factions), &mut rng);
+        let extra = if seed % 2 == 0 { Extra::ALL } else { Extra::default() };
+        let landscapes = seed % 3 == 0;
+        let mut s = State::new(
+            &Config { extra, landscapes, map: (seed % 5) as u32, ..config(factions) },
+            &mut rng,
+        );
         while !s.is_over() {
             for seat in 0..4 {
                 extract(&s, seat, &mut f);
@@ -500,7 +509,7 @@ fn search_reads_the_endgame_exactly() {
     let net = Net::new(&mut Rng::new(2));
     let mut t = Thinker::default();
     let (mut tried, mut exact, mut worst) = (0, 0, 0f32);
-    let wide = Settings { width: 1000, temperature: 1e6, explore: 40.0, win: 0.0, area: 0.0 };
+    let wide = Settings { width: 1000, temperature: 1e6, explore: 40.0, ..Settings::default() };
     for seed in 0..60 {
         let mut rng = Rng::new(seed);
         let mut s = State::new(&config(random_factions(&mut rng)), &mut rng);
@@ -572,7 +581,7 @@ fn exhaust(s: &State, left: &mut i32, tied: &mut bool) -> Option<[f32; 4]> {
 fn threads_share_a_search() {
     let net = Net::new(&mut Rng::new(2));
     let mut t = Thinker::default();
-    let wide = Settings { width: 1000, temperature: 1e6, explore: 40.0, win: 0.0, area: 0.0 };
+    let wide = Settings { width: 1000, temperature: 1e6, explore: 40.0, ..Settings::default() };
     let budget = Budget::Time(Duration::from_secs(20), 8);
     let mut tried = 0;
     for seed in 100..160 {

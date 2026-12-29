@@ -67,7 +67,118 @@
 - [ ] Big4, `sh big/run4.sh`: this recipe for a night, with 25% forced games and
       15% that begin again at or before a surprise. Ready; waits for the user's go.
 - [ ] Later, on its own: a higher `LAMBDA` (0.98).
-- [ ] **Better practice games than the teacher's** (the user, 27 Dec). It gives 70 to
+- [ ] **Practice games that start from positions of strong human players** (the
+      user likes it, 28 Dec; after big5). Bots avoid what they undervalue, so they
+      never learn what it is worth, and matches between bots don't show it. Take
+      moments from all rounds of human games, let the bots play on, and learn only
+      from what follows; not the humans' moves or results. Mix with normal games.
+      Found (29 Dec): terra.snellman.net/data/events has all finished games per
+      month as JSON, up to now, with a summary per player: what happened in which
+      of their turns (dwellings, upgrades, priests, favor, town and passing
+      tiles), but not which building was upgraded. The full logs are under
+      /game/, which robots.txt closes to programs: ask the owner. So the idea: let
+      bots play rounds 1 to 3 within such a summary (as with forced openings),
+      then freely. Ask before downloading; leave out player names.
+      Checked further (29 Dec): the files also give the hex of every dwelling,
+      per round and in the order of building (`location`), and the points,
+      power, digging, towns and tiles per turn. Missing: which building was
+      upgraded, where bridges are, cult steps, conversions, digging without
+      building, the exact order of moves. So first try to rebuild 100 games
+      with the engine, with points and power per turn as the check.
+      Whole archive: 3.6 GB, about 200,000 games. With 4 players, the original
+      map, the 14 base factions and nobody dropped: some 70,000, but nearly all
+      use the extra tiles (town, bonus and temple scoring tiles). Without
+      those: about 4,000 (2,600 to 5,900), mostly 2014 to 2016, and only some
+      1,000 (250 to 2,000) with the order of passing. From a sample of 1,698.
+      With the extra tiles in the engine (29 Dec) all 70,000 fit but for some
+      1,700 with the final scoring of Fire & Ice.
+      Allowed: the site's manual (/usage/, 8.1) asks not to fetch games one by
+      one by program and to use these monthly files instead. For full logs, ask
+      the owner for one file. Board Game Arena's terms forbid it altogether.
+      Judge it by the jumps in the user's own saved games too, not only by matches.
+- [x] **Teach a network the extra tiles, the special landscapes and both turn orders**
+      (the user, 29 Dec). Built that evening: inputs, codes for the moves, mixed practice
+      games, forced tries, and playing while learning (`big/live.py`; how it works is in
+      `CODE.md`). Done 29 Dec: `sh big/run-small-tiles.sh`, 2 hours from small2-full,
+      log `nets/small-tiles.log`. On one look against small2-full, 1,800 games each: base game
+      50.3% ±0.9, clockwise 51.1% ±0.9, tiles 72.5% ±1.0, landscapes 56.1% ±1.0, both
+      77.4% ±1.0. Most of the gain came in the first half hour.
+      A first run (`nets/small-tiles-first`) was stopped after 33 minutes: tiles 65.7%,
+      tiles and landscapes 73.1%, but base game 44.4% (600 games each, one look).
+  - Good if it clearly beats small2-full with the tiles, and stays at about 50% without.
+  - Two trials of 10 minutes, one look against small2-full, 900 games each, ±1.4:
+    base game 43.9%, tiles 51.4%, tiles and landscapes 57.5%; then with reminders of the
+    base game (`--remind`) and half the learning rate 48.7%, 57.2% and 64.2%. Changed
+    both at once, so which of the two helped is not known. The second one again, 1,200
+    games each, ±1.2: base game 48.5%, clockwise 47.3%, tiles 59.6%, tiles and
+    landscapes 65.0%. The reminders left out clockwise games.
+  - Strength of the reminder, 1,000 steps on the games of the first run, then 1,500 games
+    against small2-full, base game and tiles with landscapes: 2: 45.7% and 73.2%; 10, also
+    clockwise: 47.7% and 74.9%; 30, also clockwise (chosen): 49.5% ±1.0 and 73.6% ±1.1.
+  - How often it uses them, 12,000 games against itself without forced tries, seen halfway
+    round 6: landscape 51% of players (Fakirs 97%, Giants 95%, Mermaids 92%, Alchemists
+    88%; Engineers 20%, Halflings 8%, Darklings 6%, Chaos Magicians 3%); bonus card 9 held
+    by someone in about half of the later rounds; town tiles taken: 2 keys 73%,
+    11 points 63%, shipping 23% of its copies.
+  - [ ] Still to do: what each is worth when played out, and whether the factions that
+        hardly place their landscape are right.
+  - About 60,000 human games have all five tiles; none have the landscapes.
+  - The small `.net` networks can't learn this: no use as teachers here.
+- [ ] **One small network for any board** (the user, 29 Dec; steps and order are theirs,
+      the details below a proposal). Now `place` and `near` know the original map by
+      heart; `moved` only adapts them, see "Other maps" in `CLAUDE.md`.
+  1. [x] Teach it the new tiles on the original map (small-tiles, above).
+  2. [x] A way to give it any board. Done 29 Dec (`Sites`, `Atlas`; see "Any map" in
+         `CODE.md`). It was proposed so: `near` (who looks at whom) no longer
+         learned per pair of hexes, but looked up from what two hexes are to each
+         other: distance, shipping needed, bridge or not. `place` replaced by facts per
+         hex: river, edge, land around it. Land hexes stay the tokens; the number may
+         differ (77, Fjords 80), so filled up to a maximum and masked. The map is kept
+         once on the card with a number, not sent with every position.
+  3. [x] Done 30 Dec in half an hour: `sh big/run-small-maps.sh`, log
+         `nets/small-maps-start.log`. On one look against small-tiles, 1,800 games: base
+         game 49.0% ±0.8, tiles and landscapes 51.0% ±0.9. On maps neither ever saw, 600
+         games, against small-tiles as `moved` adapts it: Fire & Ice side 1 60.2% ±2.0,
+         side 2 49.6% ±1.6, Loon Lakes 58.6% ±1.9, Fjords 60.4% ±1.8. Train the new inputs on the original map only, until it is as good as the
+         network from step 1. That one is the teacher (`small.py --full`): both see the
+         same position, and the new one is corrected towards its answer. To begin
+         close: keep what it knows by heart as a correction on top of the new inputs,
+         and fade that out while it copies. Measured on small2-full, 1,500 base
+         positions, expected lead (spread 13.6 points): without `place` it is off by 4.4
+         points, with `near` from distance, shipping and bridge by 1.7, both 4.7. So
+         `place` holds most of what it knows of the map.
+  4. [x] A builder of random boards that could be real ones (29 Dec; the user likes the
+         boards): `random_map` in `src/builder.rs`, all rules in `flaw` there. 1 in 4 has
+         lakes, the others one or two rivers. Page: `images/random-boards.html`.
+         100,000 boards take some 9 minutes of one thread.
+  - The user, 30 Dec, 01:00: when step 5 is done, a further training may start on top of that
+    network without asking; how is decided from the results. No commit.
+    If the small network no longer improves: let it play games to train big5 on, for big6.
+  5. [ ] Running since 30 Dec, 00:40, in the same script, 4 hours, log `nets/small-maps.log`. Practise on all maps from real results (`live.py`): all five real boards (the user:
+         they must be in it) and random ones. Proposed: 16% each and 20% random.
+  - Judge it on random boards that it never practised on (the user). If it explains the
+    final lead there clearly worse than on random boards it did practise on, it learned
+    those by heart: then more random ones. Also good if it stays about even with step 3
+    on the original map.
+- [ ] **Big6** (the user, 30 Dec): big5 has never seen the tiles, landscapes or other maps.
+      Give it the same inputs as small-maps (`grown(news=True)`, then `anywhere`, and unlearn
+      the original map with `anymap.py`), then learn from games of small-maps on all maps.
+      Big5 can't judge what is new to it, so there learn from real results, not its opinion.
+- [ ] **Look for the fairest board** (the user, 29 Dec), once a network plays any board
+      well: let it play many games on each of many random boards and keep those where all
+      14 factions score about equally. First measure the same on the five real boards,
+      to compare with. Fair as this bot plays: a faction it plays badly looks weak on
+      every board. Check the best few again with new games, as the best of many is
+      partly luck.
+- [ ] **Tell the big networks how the turn order is determined**: the input is there since
+      29 Dec, see above. Then all fitting human games can be used, whichever they chose:
+      some 70,000 instead of 61,000. All games up to and including big4's are clockwise.
+- [ ] Last step, once a big network is strong enough: a training on games with only
+      good moves (no 2% random moves, lowest temperature), so that their cost goes
+      out of the evaluations. Until then the random moves stay (the user, 28 Dec).
+      Keep the result only if it wins a match against the network it came from.
+- [x] **Better practice games than the teacher's** (the user, 27 Dec; done: small1 plays
+      about 95 games a second and big5 learned from those). It gives 70 to
       75% of what is learned, but plays much worse than big3. First measure how
       many games a second big3 plays on its one look alone (now some 6 judgements
       per decision, 3 games a second; the teacher 330). Then try trainings with
@@ -76,11 +187,8 @@
       the old kind of small network did not work.
 
 ## Next: big5
-- [ ] Games by big4 in `D:/hexterra/positions/big4/for-training-big5`, most moves
-      after one look (`big/play.py --sparse 8`), with big3 and big3-openings in
-      half of the games. What counts is the number of games, not of positions:
-      big4 learned by heart from 43,500 games of big3 and its own.
-- [ ] Train with `--order` and only games in the new turn order.
+- [x] Done on 29 Dec with `--order`, on 4.66M games of small1 in the new turn order
+      instead of games by big4: 59.9% ±1.0 against big4 with its own 4.
 - [ ] Measure what the new turn order does to how well big4 judges positions.
 - [ ] The distances (`--far`) did not help in 45 minutes: 49.9% ±0.9.
 
@@ -176,6 +284,25 @@
 ## Later
 - [ ] Ask whether `D:/hexterra/positions/teacher-run3/for-training-big1` (32 GB, old format) can go.
 - [ ] Measure how much 1 second of thinking adds for the big network.
+- [ ] **Keep what was read** (29 Dec): built, `Memory` in `src/ai/search.rs`, a
+      box on the board. All three bots share one tree, go on from the part below
+      the move played, and read on while the person thinks. While it does, 16
+      options of the person get lines by how often the user plays the first
+      favourite, the second and so on (`PERSON`): 22,000 instead of 140 positions
+      were of use after the third favourite. "Show best move" starts from it and
+      adds to it (`Memory::advise`), and so does the ? next to every move, which
+      compares that move with the 3 best others. Still to do: measure what it
+      gains.
+- [ ] **Fuller groups of lines** (29 Dec, `Settings::group`, now 128; 0 is the old
+      way): 2.5 times as many lines per second. A match of 150 games at 500 lines
+      against 200 hit its limit of 45 minutes without a result. Repeat it in
+      small parts (`ai match A@500,group=128 A@200,group=0`).
+- [ ] **A shortlist as long as needed** (the user, 29 Dec), after that: options up
+      to 90% of the softmax of the first look, instead of always 4. At least 2 or
+      3 because of blind spots, at most about 12, and with softer percentages: the
+      first look is too sure of itself. Low priority: the search already spends
+      few lines on bad options, and the best of 4 costs only 0.02 points. What is
+      left is speed, as fewer positions are scored: perhaps a fifth more lines.
 - [ ] Let training use several graphics cards: one learns, the others play.
 - [ ] Let the bots play for the win instead of the lead.
 - [ ] Add the results of run 3 and the big network to the experiments document.

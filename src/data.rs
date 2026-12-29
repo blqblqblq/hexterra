@@ -16,6 +16,9 @@ pub const STRONGHOLD: u8 = 3;
 pub const SANCTUARY: u8 = 4;
 pub const BUILDING_NAMES: [&str; 5] =
     ["dwelling", "trading house", "temple", "stronghold", "sanctuary"];
+/// A special landscape. Not a building that can be built or upgraded, so it
+/// has no cost of its own.
+pub const LANDSCAPE: u8 = 5;
 pub const MAX_DWELLINGS: u32 = 8;
 pub const MAX_TRADING: u32 = 4;
 pub const MAX_TEMPLES: u32 = 3;
@@ -35,6 +38,24 @@ pub const MERMAIDS: u8 = 11;
 pub const WITCHES: u8 = 12;
 pub const AUREN: u8 = 13;
 pub const FACTION_COUNT: usize = 14;
+
+/// Every faction's special landscape, if the game is played with them.
+pub const LANDSCAPE_NAMES: [&str; FACTION_COUNT] = [
+    "Gloomy Workshop",
+    "Camp",
+    "Great Tunnel",
+    "Bridge Tower",
+    "Driller",
+    "Cult Palace",
+    "Trading Camp",
+    "Flight School",
+    "Cave of Wisdom",
+    "Chaos Portal",
+    "Breeding Ground",
+    "Coral Reef",
+    "Raven's Blunder",
+    "Tree of Serenity",
+];
 
 #[derive(Clone, Copy, Debug)]
 pub struct Income {
@@ -233,10 +254,12 @@ pub struct ScoringTile {
     pub town: u8,
     pub dwelling: u8,
     pub trading: u8,
+    pub temple: u8,
     /// Stronghold or sanctuary.
     pub big: u8,
     pub cult: usize,
-    /// One reward per this many steps on `cult`.
+    /// One reward per this many steps on `cult`; 0 for one per priest left on
+    /// the cult board.
     pub per: u8,
     pub reward: Income,
     pub reward_spades: u8,
@@ -247,14 +270,21 @@ const ST: ScoringTile = ScoringTile {
     town: 0,
     dwelling: 0,
     trading: 0,
+    temple: 0,
     big: 0,
     cult: 0,
     per: 4,
     reward: inc(0, 0, 0, 0),
     reward_spades: 0,
 };
+/// Of the tiles, cards and town keys below, the first are the base game's and
+/// the rest extra: see `Extra` in `state.rs`.
+pub const BASE_SCORING: usize = 8;
+pub const BASE_BONUS: usize = 9;
+pub const BASE_TOWNS: usize = 5;
+
 /// Tile 0 (spades) may not be used in rounds 5 and 6.
-pub static SCORING: [ScoringTile; 8] = [
+pub static SCORING: [ScoringTile; 9] = [
     ScoringTile {
         name: "2 VP per spade; 1 coin per 1 earth",
         spade: 2,
@@ -314,15 +344,23 @@ pub static SCORING: [ScoringTile; 8] = [
         reward_spades: 1,
         ..ST
     },
+    ScoringTile {
+        name: "4 VP per temple; 2 coins per priest on the cult board",
+        temple: 4,
+        per: 0,
+        reward: inc(2, 0, 0, 0),
+        ..ST
+    },
 ];
 
-pub const BONUS_COUNT: usize = 9;
+pub const BONUS_COUNT: usize = 10;
 pub const BONUS_SPADE: u8 = 0;
 pub const BONUS_CULT: u8 = 1;
 pub const BONUS_SHIP: u8 = 3;
 pub const BONUS_BIG: u8 = 5;
 pub const BONUS_TRADING: u8 = 6;
 pub const BONUS_DWELLING: u8 = 8;
+pub const BONUS_SHIP_VP: u8 = 9;
 pub static BONUS_INCOME: [Income; BONUS_COUNT] = [
     inc(2, 0, 0, 0),
     inc(4, 0, 0, 0),
@@ -333,6 +371,7 @@ pub static BONUS_INCOME: [Income; BONUS_COUNT] = [
     inc(0, 1, 0, 0),
     inc(0, 0, 1, 0),
     inc(2, 0, 0, 0),
+    inc(0, 0, 0, 3),
 ];
 pub const BONUS_NAMES: [&str; BONUS_COUNT] = [
     "2 coins + spade action",
@@ -344,6 +383,7 @@ pub const BONUS_NAMES: [&str; BONUS_COUNT] = [
     "1 worker; pass: 2 VP per trading house",
     "1 priest",
     "2 coins; pass: 1 VP per dwelling",
+    "3 power; pass: 3 VP per shipping level",
 ];
 
 pub const FAVOR_COUNT: usize = 12;
@@ -386,15 +426,21 @@ pub const FAVOR_NAMES: [&str; FAVOR_COUNT] = [
 ];
 pub const FAVOR_PASS_TABLE: [u8; 5] = [0, 2, 3, 3, 4];
 
-pub const TOWN_COUNT: usize = 5;
-pub const TOWN_COPIES: u8 = 2;
-pub const TOWN_VP: [u8; TOWN_COUNT] = [5, 6, 7, 8, 9];
+pub const TOWN_COUNT: usize = 8;
+pub const TOWN_CULTS: u8 = 3;
+pub const TOWN_TWO_KEYS: u8 = 5;
+pub const TOWN_SHIP: u8 = 6;
+pub const TOWN_COPIES: [u8; TOWN_COUNT] = [2, 2, 2, 2, 2, 1, 2, 1];
+pub const TOWN_VP: [u8; TOWN_COUNT] = [5, 6, 7, 8, 9, 2, 4, 11];
 pub const TOWN_NAMES: [&str; TOWN_COUNT] = [
     "5 VP, 6 coins",
     "6 VP, 8 power",
     "7 VP, 2 workers",
     "8 VP, 1 step on every cult",
     "9 VP, 1 priest",
+    "2 VP, 2 keys, 2 steps on every cult",
+    "4 VP, 1 step of shipping (Fakirs: carpet)",
+    "11 VP",
 ];
 
 /// Power cost of the six shared actions.

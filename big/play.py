@@ -6,6 +6,13 @@ for the next training. It leaves part of the card to others.
 --sparse 8 gives several times as many games, with fewer positions of each;
 --rivals lets other networks join in half of them.
 
+With --player a small, fast network plays instead, and the big one judges one
+move in --sparse of it; --rivals and --guests then join a fifth of the games:
+
+    big/.venv/Scripts/python.exe big/play.py nets/big4/final.pt D:/hexterra/positions/small1/for-training-big5 \\
+        --helper nets/run3/stopped.net --player nets/small1/final.pt --sparse 40 --keep 1 --again 0 --programs 3 --threads 4 \\
+        --tables 12288 --rivals nets/big3/final.pt --guests nets/run3/stopped.net,nets/run2/final.net --share 1 --memory 0.9
+
 Stops at --positions, or when the file `stop` appears in the folder."""
 import argparse
 import subprocess
@@ -14,7 +21,7 @@ from pathlib import Path
 
 import torch
 
-from train import Layout, Solo, load
+from train import Layout, Scorer, Solo, load
 
 COMPACT = ["compact.exe", "/c", "/i", "/q", "/exe:xpress16k"]  # Windows reads these files as before
 
@@ -30,11 +37,18 @@ a.add_argument("--again", type=float, default=0.15)
 a.add_argument("--look", type=int, default=3)
 a.add_argument("--sparse", type=int, default=1, help="judge and save only one move in so many, play the others after one look")
 a.add_argument("--rivals", type=Path, nargs="*", default=[], help="networks with two seats in half of the games")
+a.add_argument("--player", type=Path, help="plays, so that the big network only judges")
+a.add_argument("--guests", default="", help="small networks that join, with --player")
+a.add_argument("--programs", type=int, default=1, help="that share the tables, so that some play while others wait")
+a.add_argument("--games", type=float, default=1e12, help="stops after so many")
 a.add_argument("--keep", type=int, default=2, help="of the judged positions one in so many")
 a.add_argument("--tables", type=int, default=512)
+a.add_argument("--batch", type=int, default=512, help="positions at once when comparing options")
+a.add_argument("--few", type=int, default=192, help="the same for the big networks with --player")
 a.add_argument("--chunk", type=int, default=16384, help="positions per file")
 a.add_argument("--threads", type=int, default=2)
 a.add_argument("--memory", type=float, default=0.4)
+a.add_argument("--clockwise", action="store_true", help="the old turn order")
 o = a.parse_args()
 torch.cuda.set_per_process_memory_fraction(o.memory)
 exe = str(o.exe.resolve())
@@ -44,20 +58,34 @@ o.folder.mkdir(parents=True, exist_ok=True)
 stop = o.folder / "stop"
 stop.unlink(missing_ok=True)
 seed = int(time.time()) % 1_000_000
-cmd = [exe, "solo", o.folder, "--from", o.helper, "--threads", o.threads, "--tables", o.tables, "--keep", o.keep, "--chunk", o.chunk,
-       "--openings", o.openings, "--again", o.again, "--look", o.look, "--look-from", 0, "--sparse", o.sparse, "--rivals", len(o.rivals), "--prefix", f"solo{seed:06}", "--seed", seed]
+if o.player:
+    o.rivals.insert(0, o.player)
+cmd = [exe, "solo", o.folder, "--from", o.helper, "--threads", o.threads, "--tables", o.tables // o.programs, "--keep", o.keep, "--chunk", o.chunk,
+       "--openings", o.openings, "--again", o.again, "--look", o.look, "--look-from", 0, "--sparse", o.sparse, "--rivals", len(o.rivals)] + ["--guests", o.guests] * bool(o.player) + ["--clockwise"] * o.clockwise
 # Below normal priority, so that the computer stays usable.
-p = subprocess.Popen([str(c) for c in cmd], stdin=subprocess.PIPE, stdout=subprocess.PIPE, creationflags=0x4000)
+programs = [subprocess.Popen([str(c) for c in cmd + ["--prefix", f"solo{seed:06}-{k}", "--seed", seed * 10 + k]],
+                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, creationflags=0x4000) for k in range(o.programs)]
 rivals = [load(x, layout) for x in o.rivals]
 if missing := [str(p) for p, x in zip(o.rivals, rivals) if not x.shape["chooses"]]:
-    p.kill()
+    [p.kill() for p in programs]
     raise SystemExit(f"cannot play after one look: {', '.join(missing)}")
-solo = Solo(p, layout, [(x, torch.compile(x.before)) for x in rivals])
+rivals = [(x, torch.compile(x.before)) for x in rivals]
+if o.player:
+    player = Scorer(rivals[0][0], o.batch)
+solos = [Solo(p, layout, rivals) for p in programs]
+for x in solos:
+    x.looks = o.batch
+    if o.player:  # little is judged at a time, and filling up costs as much as the real thing
+        x.few, x.size, x.fast = o.few, 1024, {1: player}
 whole, before = torch.compile(net), torch.compile(net.before)
 
 
 def games():
     return sum(int(f.read_text() or 0) for f in o.folder.glob("solo*.games"))
+
+
+def spent(k):
+    return f"{sum(x.spent[k] for x in solos) / (time.time() - begin):.0%}"
 
 
 def saved():
@@ -67,21 +95,22 @@ def saved():
 begin = said = time.time()
 print(f"{time.strftime('%F %H:%M')} {saved():.0f} positions to begin with", flush=True)
 try:
-    while p.poll() is None and not stop.exists():
+    while all(p.poll() is None for p in programs) and not stop.exists():
         t = time.time()
-        if not solo.answer(whole, net, before):
+        if not any([x.answer(whole, net, before) for x in solos]):
             time.sleep(0.002)
             continue
         time.sleep((time.time() - t) * (1 - o.share) / o.share)
-        if time.time() - said > 60:
+        if time.time() - said > 30:
             said = time.time()
             n = saved()
-            print(f"{(said - begin) / 60:6.1f} minutes, {solo.done / (said - begin):.0f} answers a second, {n / 1e6:.2f}M positions, {games() / 1e3:.1f}k games", flush=True)
-            if n >= o.positions:
+            print(f"{(said - begin) / 60:6.1f} minutes, {sum(x.done for x in solos) / (said - begin):.0f} answers a second, {n / 1e6:.2f}M positions, {games() / 1e3:.1f}k games; time: playing {spent(2)}, judging and guests {spent(0)}, values {spent(1)}", flush=True)
+            if n >= o.positions or games() >= o.games:
                 break
 finally:
-    if p.poll() is None:
-        p.kill()
+    for p in programs:
+        if p.poll() is None:
+            p.kill()
 stop.unlink(missing_ok=True)
 subprocess.run([*COMPACT, str(o.folder.resolve() / "solo*")], stdout=subprocess.DEVNULL)
 print(f"{time.strftime('%F %H:%M')} done, {saved():.0f} positions, {games()} games", flush=True)

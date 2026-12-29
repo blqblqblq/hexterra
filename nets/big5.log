@@ -1,0 +1,99 @@
+2026-12-29 00:00 7.8 million weights, 1908243 positions to begin with, ready in 22 s
+minutes  learned  quick   solo | error while learning | games kept apart, quick then solo: error, lead: this network, the one that played; area | decisions, error, points lost in one look: first, best of four | instinct: rival; network it began as, also with its own shortlist of 4 and of 1
+    5.1     0.8M   2.7M  0.00M |  56.70 | 55.65,  91.4  94.9; 15.8 |  1.39M 0.113, 0.23 0.00 | learned 54.29, kept apart 55.65, those are -1% harder: by heart +4%; the network it began as 72.87: -24%
+   10.7     1.6M   3.6M  0.00M |  57.68 | 55.01,  90.7  94.9; 15.7 |  1.60M 0.128, 0.22 0.00 | learned 52.43, kept apart 55.01, those are +1% harder: by heart +4%; the network it began as 72.95: -25%
+   16.2     2.4M   4.4M  0.00M |  56.47 | 54.76,  90.2  94.9; 15.6 |  1.79M 0.126, 0.23 0.00 | learned 52.15, kept apart 54.76, those are -0% harder: by heart +5%; the network it began as 72.95: -25%
+   21.8     3.3M   5.2M  0.00M |  55.90 | 53.87,  89.8  94.9; 15.5 |  2.01M 0.124, 0.22 0.00 | learned 51.18, kept apart 53.87, those are +1% harder: by heart +4%; the network it began as 72.95: -26%
+   27.3     4.1M   6.0M  0.00M |  55.69 | 53.60,  89.6  94.9; 15.5 |  2.20M 0.123, 0.22 0.00 | learned 51.77, kept apart 53.60, those are -0% harder: by heart +4%; the network it began as 72.95: -27%
+   32.8     4.9M   6.8M  0.00M |  55.65 | 53.80,  89.4  94.9; 15.5 |  2.41M 0.122, 0.22 0.00 | learned 51.94, kept apart 53.80, those are -1% harder: by heart +4%; the network it began as 72.95: -26%
+   38.3     5.7M   7.6M  0.00M |  55.53 | 53.77,  89.4  94.9; 15.5 |  2.61M 0.122, 0.22 0.00 | learned 51.46, kept apart 53.77, those are -0% harder: by heart +5%; the network it began as 72.95: -26%
+   43.8     6.5M   8.4M  0.00M |  55.45 | 53.78,  89.3  94.9; 15.4 |  2.82M 0.122, 0.22 0.00 | learned 51.34, kept apart 53.78, those are +0% harder: by heart +4%; the network it began as 72.95: -26%
+   49.4     7.3M   9.3M  0.00M |  55.46 | 53.49,  89.2  94.9; 15.4 |  3.02M 0.121, 0.22 0.00 | learned 51.00, kept apart 53.49, those are -0% harder: by heart +5%; the network it began as 72.95: -27%
+   54.9     8.2M  10.1M  0.00M |  55.03 | 53.30,  89.1  94.9; 15.4 |  3.23M 0.121, 0.21 0.00 | learned 51.40, kept apart 53.30, those are -1% harder: by heart +5%; the network it began as 72.95: -27%
+   60.4     9.0M  10.9M  0.00M |  55.12 | 53.65,  89.1  94.9; 15.4 |  3.42M 0.120, 0.22 0.00 | learned 51.90, kept apart 53.65, those are -0% harder: by heart +4%; the network it began as 72.95: -26%
+   65.9     9.8M  11.7M  0.00M |  54.89 | 53.54,  89.0  94.9; 15.4 |  3.63M 0.120, 0.21 0.00 | learned 51.79, kept apart 53.54, those are -0% harder: by heart +3%; the network it began as 72.95: -27%
+   71.5    10.6M  12.5M  0.00M |  54.66 | 53.35,  88.9  94.9; 15.4 |  3.83M 0.118, 0.21 0.00 | learned 51.30, kept apart 53.35, those are -0% harder: by heart +4%; the network it began as 72.95: -27%
+   77.0    11.4M  13.3M  0.00M |  55.00 | 53.99,  88.9  94.9; 15.4 |  4.04M 0.119, 0.21 0.00 | learned 52.43, kept apart 53.99, those are -1% harder: by heart +4%; the network it began as 72.95: -26%
+   80.0    11.9M  13.7M  0.00M |  55.05 | 54.36,  89.0  94.9; 15.4 |  4.14M 0.119, 0.21 0.00 | learned 52.42, kept apart 54.36, those are +0% harder: by heart +3%; the network it began as 72.95: -25% | 75.4% ±1.9, 130.5 to 119.2, area 11.0 to 10.5; own 4: 51.9% ±2.0, 129.6 to 128.5, area 11.1 to 10.9; own 1: 47.9% ±2.0, 129.5 to 130.8, area 11.6 to 11.2; 49.0% ±2.2, 126.3 to 127.4, area 10.4 to 10.9
+   89.3    12.7M  14.6M  0.00M |  55.06 | 54.08,  89.0  94.9; 15.4 |  4.33M 0.120, 0.21 0.00 | learned 52.41, kept apart 54.08, those are +0% harder: by heart +3%; the network it began as 72.95: -26%
+   94.9    13.5M  15.4M  0.00M |  54.80 | 54.07,  89.0  94.9; 15.5 |  4.55M 0.117, 0.21 0.00 | learned 51.37, kept apart 54.07, those are +0% harder: by heart +5%; the network it began as 72.95: -26%
+  100.4    14.3M  16.2M  0.00M |  54.56 | 53.76,  88.9  94.9; 15.4 |  4.74M 0.117, 0.21 0.00 | learned 51.08, kept apart 53.76, those are +1% harder: by heart +4%; the network it began as 72.95: -26%
+  105.9    15.1M  17.0M  0.00M |  54.41 | 53.45,  88.9  94.9; 15.4 |  4.95M 0.116, 0.21 0.00 | learned 51.56, kept apart 53.45, those are -1% harder: by heart +5%; the network it began as 72.95: -27%
+  111.4    15.9M  17.8M  0.00M |  54.09 | 53.56,  88.7  94.9; 15.4 |  5.15M 0.115, 0.21 0.00 | learned 52.05, kept apart 53.56, those are -2% harder: by heart +5%; the network it began as 72.95: -27%
+  117.0    16.8M  18.6M  0.00M |  54.19 | 53.49,  88.6  94.9; 15.4 |  5.36M 0.115, 0.21 0.00 | learned 51.32, kept apart 53.49, those are -0% harder: by heart +4%; the network it began as 72.95: -27%
+  122.5    17.6M  19.4M  0.00M |  54.51 | 53.28,  88.6  94.9; 15.4 |  5.56M 0.115, 0.21 0.00 | learned 50.96, kept apart 53.28, those are +1% harder: by heart +3%; the network it began as 72.95: -27%
+  128.0    18.4M  20.3M  0.00M |  54.47 | 53.13,  88.7  94.9; 15.4 |  5.77M 0.114, 0.21 0.00 | learned 50.72, kept apart 53.13, those are +1% harder: by heart +4%; the network it began as 72.95: -27%
+  133.5    19.2M  21.1M  0.00M |  53.78 | 52.81,  88.4  94.9; 15.3 |  5.96M 0.114, 0.21 0.00 | learned 50.42, kept apart 52.81, those are +1% harder: by heart +3%; the network it began as 72.95: -28%
+  139.0    20.0M  21.9M  0.00M |  54.02 | 52.89,  88.5  94.9; 15.3 |  6.17M 0.113, 0.21 0.00 | learned 50.90, kept apart 52.89, those are -0% harder: by heart +4%; the network it began as 72.95: -28%
+  144.6    20.9M  22.7M  0.00M |  53.86 | 52.81,  88.5  94.9; 15.3 |  6.37M 0.112, 0.21 0.00 | learned 50.51, kept apart 52.81, those are -0% harder: by heart +5%; the network it began as 72.95: -28%
+  150.1    21.7M  23.5M  0.00M |  53.54 | 52.80,  88.4  94.9; 15.3 |  6.58M 0.111, 0.20 0.00 | learned 50.05, kept apart 52.80, those are +0% harder: by heart +5%; the network it began as 72.95: -28%
+  155.6    22.5M  24.3M  0.00M |  53.51 | 52.72,  88.2  94.9; 15.3 |  6.78M 0.111, 0.20 0.00 | learned 49.65, kept apart 52.72, those are +1% harder: by heart +5%; the network it began as 72.95: -28%
+  161.1    23.3M  25.1M  0.00M |  53.42 | 52.46,  88.3  94.9; 15.3 |  6.99M 0.111, 0.20 0.00 | learned 50.13, kept apart 52.46, those are -0% harder: by heart +5%; the network it began as 72.95: -28%
+  164.3    23.8M  25.6M  0.00M |  53.07 | 52.39,  88.2  94.9; 15.3 |  7.10M 0.111, 0.20 0.00 | learned 50.32, kept apart 52.39, those are -0% harder: by heart +4%; the network it began as 72.95: -28% | 77.8% ±2.2, 131.1 to 118.8, area 10.9 to 10.4; own 4: 55.0% ±2.4, 130.5 to 128.3, area 11.1 to 10.9; own 1: 51.1% ±2.3, 130.3 to 130.8, area 11.5 to 11.4; 54.7% ±2.1, 127.9 to 126.4, area 10.8 to 10.8
+  173.6    24.6M  26.4M  0.00M |  53.03 | 52.23,  88.1  94.9; 15.3 |  7.30M 0.110, 0.20 0.00 | learned 50.10, kept apart 52.23, those are -1% harder: by heart +6%; the network it began as 72.95: -28%
+  179.2    25.4M  27.2M  0.00M |  52.76 | 52.35,  88.0  94.9; 15.3 |  7.51M 0.109, 0.20 0.00 | learned 50.52, kept apart 52.35, those are -1% harder: by heart +5%; the network it began as 72.95: -28%
+  184.7    26.2M  28.0M  0.00M |  52.85 | 52.48,  87.9  94.9; 15.3 |  7.70M 0.109, 0.20 0.00 | learned 50.82, kept apart 52.48, those are -1% harder: by heart +4%; the network it began as 72.95: -28%
+  190.2    27.0M  28.8M  0.00M |  53.14 | 52.68,  88.0  94.9; 15.3 |  7.92M 0.109, 0.20 0.00 | learned 50.60, kept apart 52.68, those are -2% harder: by heart +6%; the network it began as 72.95: -28%
+  195.7    27.9M  29.7M  0.00M |  52.73 | 52.35,  87.9  94.9; 15.3 |  8.11M 0.108, 0.20 0.00 | learned 49.96, kept apart 52.35, those are -1% harder: by heart +6%; the network it began as 72.95: -28%
+  201.3    28.7M  30.5M  0.00M |  52.57 | 52.03,  87.9  94.9; 15.2 |  8.32M 0.108, 0.20 0.00 | learned 49.60, kept apart 52.03, those are -1% harder: by heart +6%; the network it began as 72.95: -29%
+  206.8    29.5M  31.3M  0.00M |  52.43 | 51.94,  87.7  94.9; 15.2 |  8.52M 0.106, 0.20 0.00 | learned 49.65, kept apart 51.94, those are +0% harder: by heart +5%; the network it began as 72.95: -29%
+  212.3    30.3M  32.1M  0.00M |  52.18 | 52.09,  87.6  94.9; 15.3 |  8.73M 0.106, 0.20 0.00 | learned 49.93, kept apart 52.09, those are -1% harder: by heart +5%; the network it began as 72.95: -29%
+  217.8    31.1M  32.9M  0.00M |  52.51 | 52.33,  87.6  94.9; 15.3 |  8.92M 0.105, 0.20 0.00 | learned 50.10, kept apart 52.33, those are -1% harder: by heart +5%; the network it began as 72.95: -28%
+  223.4    31.9M  33.7M  0.00M |  52.19 | 52.27,  87.6  94.9; 15.2 |  9.14M 0.105, 0.19 0.00 | learned 50.47, kept apart 52.27, those are -1% harder: by heart +5%; the network it began as 72.95: -28%
+  228.9    32.8M  34.5M  0.00M |  52.20 | 52.29,  87.5  94.9; 15.2 |  9.33M 0.106, 0.19 0.00 | learned 49.27, kept apart 52.29, those are +2% harder: by heart +4%; the network it began as 72.95: -28%
+  234.4    33.6M  35.4M  0.00M |  51.87 | 51.97,  87.5  94.9; 15.2 |  9.54M 0.105, 0.19 0.00 | learned 49.78, kept apart 51.97, those are -1% harder: by heart +5%; the network it began as 72.95: -29%
+  239.9    34.4M  36.2M  0.00M |  51.79 | 52.00,  87.6  94.9; 15.2 |  9.74M 0.104, 0.19 0.00 | learned 49.93, kept apart 52.00, those are -1% harder: by heart +5%; the network it began as 72.95: -29%
+  245.5    35.2M  37.0M  0.00M |  51.84 | 51.89,  87.3  94.9; 15.2 |  9.95M 0.104, 0.19 0.00 | learned 49.09, kept apart 51.89, those are +1% harder: by heart +5%; the network it began as 72.95: -29%
+  248.6    35.7M  37.4M  0.00M |  51.79 | 51.56,  87.2  94.9; 15.2 | 10.05M 0.104, 0.19 0.00 | learned 49.27, kept apart 51.56, those are -2% harder: by heart +7%; the network it began as 72.95: -29% | 78.1% ±1.6, 131.8 to 118.6, area 11.0 to 10.2; own 4: 57.1% ±2.3, 130.6 to 128.5, area 11.1 to 10.8; own 1: 48.2% ±2.3, 129.8 to 130.3, area 11.6 to 11.3; 51.1% ±2.3, 126.9 to 126.8, area 10.6 to 10.7
+  258.0    36.5M  38.2M  0.00M |  51.81 | 51.51,  87.1  94.9; 15.2 | 10.26M 0.102, 0.19 0.00 | learned 49.10, kept apart 51.51, those are -1% harder: by heart +6%; the network it began as 72.95: -29%
+  263.5    37.3M  39.0M  0.00M |  51.41 | 51.42,  87.1  94.9; 15.1 | 10.45M 0.101, 0.19 0.00 | learned 48.91, kept apart 51.42, those are +1% harder: by heart +4%; the network it began as 72.95: -30%
+  269.0    38.1M  39.9M  0.00M |  51.16 | 51.14,  87.1  94.9; 15.1 | 10.66M 0.100, 0.19 0.00 | learned 48.41, kept apart 51.14, those are -0% harder: by heart +6%; the network it began as 72.95: -30%
+  274.5    38.9M  40.7M  0.00M |  50.81 | 51.07,  87.0  94.9; 15.1 | 10.86M 0.099, 0.19 0.00 | learned 48.93, kept apart 51.07, those are -1% harder: by heart +6%; the network it began as 72.95: -30%
+  280.1    39.8M  41.5M  0.00M |  50.67 | 50.83,  86.8  94.9; 15.1 | 11.07M 0.099, 0.18 0.00 | learned 48.41, kept apart 50.83, those are -0% harder: by heart +5%; the network it began as 72.95: -30%
+  285.6    40.6M  42.3M  0.00M |  50.47 | 50.78,  86.5  94.9; 15.1 | 11.27M 0.098, 0.19 0.00 | learned 48.76, kept apart 50.78, those are -0% harder: by heart +4%; the network it began as 72.95: -30%
+  291.1    41.4M  43.1M  0.00M |  50.22 | 50.68,  86.4  94.9; 15.0 | 11.48M 0.097, 0.18 0.00 | learned 48.22, kept apart 50.68, those are +0% harder: by heart +5%; the network it began as 72.95: -31%
+  296.6    42.2M  43.9M  0.00M |  49.97 | 50.74,  86.5  94.9; 15.0 | 11.67M 0.097, 0.18 0.00 | learned 48.31, kept apart 50.74, those are -1% harder: by heart +6%; the network it began as 72.95: -30%
+  302.2    43.0M  44.7M  0.00M |  49.74 | 50.64,  86.4  94.9; 15.0 | 11.88M 0.095, 0.18 0.00 | learned 48.16, kept apart 50.64, those are +0% harder: by heart +5%; the network it began as 72.95: -31%
+  307.7    43.9M  45.6M  0.00M |  49.76 | 50.62,  86.4  94.9; 15.0 | 12.08M 0.096, 0.18 0.00 | learned 47.72, kept apart 50.62, those are +0% harder: by heart +6%; the network it began as 72.95: -31%
+  313.2    44.7M  46.4M  0.00M |  49.21 | 50.58,  86.3  94.9; 15.0 | 12.29M 0.095, 0.18 0.00 | learned 47.79, kept apart 50.58, those are +0% harder: by heart +6%; the network it began as 72.95: -31%
+  318.7    45.5M  47.2M  0.00M |  49.34 | 50.65,  86.4  94.9; 15.0 | 12.49M 0.094, 0.18 0.00 | learned 47.99, kept apart 50.65, those are +0% harder: by heart +5%; the network it began as 72.95: -31%
+  324.3    46.3M  48.0M  0.00M |  49.21 | 50.53,  86.2  94.9; 15.0 | 12.70M 0.093, 0.18 0.00 | learned 48.24, kept apart 50.53, those are -2% harder: by heart +6%; the network it began as 72.95: -31%
+  329.8    47.1M  48.8M  0.00M |  49.13 | 50.36,  86.0  94.9; 15.0 | 12.89M 0.092, 0.18 0.00 | learned 47.98, kept apart 50.36, those are -0% harder: by heart +5%; the network it began as 72.95: -31%
+  333.0    47.6M  49.3M  0.00M |  48.62 | 50.29,  86.0  94.9; 15.0 | 13.01M 0.092, 0.18 0.00 | learned 48.06, kept apart 50.29, those are -0% harder: by heart +5%; the network it began as 72.95: -31% | 82.8% ±1.8, 132.5 to 117.9, area 11.1 to 10.3; own 4: 59.8% ±2.5, 132.2 to 128.0, area 11.1 to 10.9; own 1: 52.4% ±2.2, 131.3 to 130.0, area 11.5 to 11.4; 58.1% ±2.6, 128.6 to 126.2, area 10.7 to 10.7
+  342.3    48.4M  50.1M  0.00M |  48.59 | 50.22,  85.9  94.9; 15.0 | 13.20M 0.092, 0.18 0.00 | learned 47.26, kept apart 50.22, those are -1% harder: by heart +7%; the network it began as 72.95: -31%
+  347.8    49.2M  50.9M  0.00M |  48.52 | 50.22,  85.9  94.9; 15.0 | 13.41M 0.091, 0.18 0.00 | learned 48.01, kept apart 50.22, those are -1% harder: by heart +6%; the network it began as 72.95: -31%
+  353.3    50.0M  51.7M  0.00M |  48.53 | 50.07,  85.9  94.9; 14.9 | 13.61M 0.090, 0.18 0.00 | learned 47.57, kept apart 50.07, those are -1% harder: by heart +6%; the network it began as 72.95: -31%
+  358.8    50.8M  52.5M  0.00M |  48.12 | 49.97,  85.8  94.9; 14.9 | 13.82M 0.089, 0.18 0.00 | learned 47.48, kept apart 49.97, those are -1% harder: by heart +7%; the network it began as 72.95: -32%
+  364.4    51.7M  53.3M  0.00M |  48.14 | 49.99,  85.7  94.9; 14.9 | 14.01M 0.089, 0.18 0.00 | learned 47.96, kept apart 49.99, those are -1% harder: by heart +6%; the network it began as 72.95: -31%
+  369.9    52.5M  54.1M  0.00M |  47.92 | 50.11,  85.8  94.9; 14.9 | 14.22M 0.088, 0.17 0.00 | learned 47.06, kept apart 50.11, those are -1% harder: by heart +8%; the network it began as 72.95: -31%
+  375.4    53.3M  55.0M  0.00M |  47.63 | 50.04,  85.9  94.9; 14.9 | 14.42M 0.088, 0.17 0.00 | learned 46.80, kept apart 50.04, those are -0% harder: by heart +7%; the network it began as 72.95: -31%
+  380.9    54.1M  55.8M  0.00M |  47.51 | 49.98,  85.8  94.9; 14.9 | 14.63M 0.087, 0.17 0.00 | learned 47.17, kept apart 49.98, those are -1% harder: by heart +7%; the network it began as 72.95: -31%
+  386.5    54.9M  56.6M  0.00M |  47.47 | 49.76,  85.6  94.9; 14.9 | 14.83M 0.087, 0.17 0.00 | learned 46.55, kept apart 49.76, those are -0% harder: by heart +7%; the network it began as 72.95: -32%
+  392.0    55.8M  57.4M  0.00M |  47.14 | 49.62,  85.6  94.9; 14.9 | 15.04M 0.086, 0.17 0.00 | learned 46.43, kept apart 49.62, those are -0% harder: by heart +7%; the network it began as 72.95: -32%
+  397.5    56.6M  58.2M  0.00M |  46.83 | 49.60,  85.5  94.9; 14.9 | 15.23M 0.086, 0.17 0.00 | learned 46.00, kept apart 49.60, those are +1% harder: by heart +7%; the network it began as 72.95: -32%
+  403.0    57.4M  59.0M  0.00M |  47.11 | 49.54,  85.5  94.9; 14.9 | 15.44M 0.085, 0.17 0.00 | learned 45.89, kept apart 49.54, those are +1% harder: by heart +7%; the network it began as 72.95: -32%
+  408.6    58.2M  59.9M  0.00M |  46.59 | 49.49,  85.5  94.9; 14.9 | 15.64M 0.084, 0.17 0.00 | learned 46.45, kept apart 49.49, those are +0% harder: by heart +6%; the network it began as 72.95: -32%
+  414.1    59.0M  60.7M  0.00M |  46.64 | 49.47,  85.5  94.9; 14.8 | 15.85M 0.084, 0.17 0.00 | learned 46.59, kept apart 49.47, those are -1% harder: by heart +7%; the network it began as 72.95: -32%
+  417.3    59.5M  61.1M  0.00M |  46.59 | 49.43,  85.5  94.9; 14.8 | 15.97M 0.084, 0.17 0.00 | learned 46.62, kept apart 49.43, those are -1% harder: by heart +7%; the network it began as 72.95: -32% | 82.4% ±1.9, 133.7 to 117.8, area 11.2 to 10.4; own 4: 61.2% ±2.2, 131.6 to 127.7, area 11.1 to 10.8; own 1: 55.6% ±2.2, 131.5 to 129.1, area 11.6 to 11.4; 58.8% ±2.6, 128.9 to 125.8, area 10.9 to 10.8
+  426.6    60.3M  61.9M  0.00M |  46.39 | 49.44,  85.4  94.9; 14.8 | 16.16M 0.084, 0.17 0.00 | learned 47.54, kept apart 49.44, those are -2% harder: by heart +6%; the network it began as 72.95: -32%
+  432.1    61.1M  62.7M  0.00M |  46.36 | 49.39,  85.4  94.9; 14.8 | 16.37M 0.083, 0.17 0.00 | learned 45.92, kept apart 49.39, those are -0% harder: by heart +8%; the network it began as 72.95: -32%
+  437.7    61.9M  63.6M  0.00M |  46.32 | 49.36,  85.4  94.9; 14.8 | 16.57M 0.083, 0.16 0.00 | learned 46.62, kept apart 49.36, those are -1% harder: by heart +7%; the network it began as 72.95: -32%
+  443.2    62.7M  64.4M  0.00M |  46.09 | 49.26,  85.3  94.9; 14.8 | 16.78M 0.083, 0.16 0.00 | learned 46.20, kept apart 49.26, those are +1% harder: by heart +6%; the network it began as 72.95: -32%
+  448.7    63.6M  65.2M  0.00M |  46.11 | 49.23,  85.3  94.9; 14.8 | 16.98M 0.083, 0.16 0.00 | learned 46.14, kept apart 49.23, those are -1% harder: by heart +8%; the network it began as 72.95: -33%
+  454.2    64.4M  66.0M  0.00M |  45.88 | 49.13,  85.2  94.9; 14.8 | 17.19M 0.082, 0.16 0.00 | learned 45.78, kept apart 49.13, those are -1% harder: by heart +8%; the network it began as 72.95: -33%
+  459.8    65.2M  66.8M  0.00M |  45.83 | 49.05,  85.1  94.9; 14.7 | 17.38M 0.082, 0.16 0.00 | learned 46.23, kept apart 49.05, those are +0% harder: by heart +6%; the network it began as 72.95: -33%
+  465.3    66.0M  67.6M  0.00M |  45.97 | 49.00,  85.0  94.9; 14.7 | 17.60M 0.082, 0.16 0.00 | learned 46.60, kept apart 49.00, those are -1% harder: by heart +7%; the network it began as 72.95: -33%
+  470.8    66.8M  68.4M  0.00M |  45.51 | 48.96,  85.0  94.9; 14.7 | 17.79M 0.083, 0.16 0.00 | learned 46.21, kept apart 48.96, those are -0% harder: by heart +6%; the network it began as 72.95: -33%
+  476.3    67.7M  69.3M  0.00M |  45.40 | 48.99,  85.0  94.9; 14.7 | 18.00M 0.082, 0.16 0.00 | learned 45.55, kept apart 48.99, those are -0% harder: by heart +8%; the network it began as 72.95: -33%
+  480.0    68.2M  69.8M  0.00M |  45.45 | 48.96,  85.0  94.9; 14.7 | 18.12M 0.082, 0.16 0.00 | learned 45.40, kept apart 48.96, those are +1% harder: by heart +7%; the network it began as 72.95: -33% | 84.3% ±1.9, 133.8 to 117.6, area 11.2 to 10.4; own 4: 61.6% ±2.3, 131.8 to 127.5, area 11.1 to 10.9; own 1: 57.4% ±2.3, 131.7 to 130.1, area 11.4 to 11.3; 59.2% ±2.4, 128.9 to 125.6, area 10.7 to 10.8
+2026-12-29 08:04 done
+== final matches, instinct only, 08:04
+nets\big5\final.pt against nets/big4/final.pt, choosing from its own 4: 1800 games
+  wins 59.9% ±1.0, 130.7 to 126.1, area 11.1 to 10.8 (50% is even)
+nets\big5\final.pt against nets/big4/final.pt, choosing from its own 1: 1800 games
+  wins 53.5% ±0.9, 129.7 to 128.0, area 11.3 to 11.1 (50% is even)
+nets\big5\final.pt against nets/small1/final.pt, choosing from its own 1: 1800 games
+  wins 51.8% ±0.9, 130.3 to 128.5, area 11.2 to 11.1 (50% is even)
+nets\big5\final.pt against nets/run2/final.net, choosing from 8: 1200 games
+  wins 78.9% ±1.2, 132.4 to 117.2, area 10.9 to 10.2 (50% is even)
+Tue Dec 29 08:18:46 RST 2026

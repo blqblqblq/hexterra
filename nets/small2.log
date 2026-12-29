@@ -1,0 +1,24 @@
+2026-12-29 08:19 1.20 million weights
+minutes  learned  games  decisions of others, own | error while learning: points, choice | kept apart, others then own: points; points lost in one look: first, best of four | one look against each rival
+W1229 08:19:15.088000 21296 .venv\Lib\site-packages\torch\_inductor\utils.py:1806] [0/0] Not enough SMs to use max_autotune_gemm mode
+   10.0     3.4M   0.18M   0.60M   0.15M |   7.64 0.019 | judging 39% of the time |   5.87; 0.03 0.00 |   5.34; 0.03 0.00 | 75.6% ±1.4, 132.0 to 120.2, area 11.4 to 10.4 | 78.7% ±1.5, 132.7 to 119.5, area 11.5 to 10.1
+   20.5     6.5M   0.32M   1.09M   0.27M |   6.21 0.017 | judging 37% of the time |   5.33; 0.03 0.00 |   4.44; 0.03 0.00 | 78.6% ±1.5, 132.5 to 119.6, area 11.6 to 10.3 | 78.2% ±1.6, 133.0 to 119.4, area 11.7 to 10.3
+   30.9     9.6M   0.47M   1.61M   0.39M |   5.78 0.016 | judging 36% of the time |   5.02; 0.02 0.00 |   3.95; 0.03 0.00 | 76.6% ±1.5, 132.5 to 119.7, area 11.5 to 10.3 | 79.9% ±1.5, 133.3 to 119.4, area 11.6 to 10.2
+   41.4    12.7M   0.61M   2.11M   0.51M |   5.38 0.015 | judging 36% of the time |   4.72; 0.02 0.00 |   3.64; 0.02 0.00 | 77.5% ±1.5, 132.8 to 119.6, area 11.4 to 10.4 | 79.6% ±1.5, 133.1 to 119.2, area 11.6 to 10.3
+   51.9    15.8M   0.75M   2.61M   0.63M |   4.96 0.014 | judging 36% of the time |   4.48; 0.02 0.00 |   3.46; 0.02 0.00 | 77.9% ±1.4, 132.9 to 119.5, area 11.5 to 10.4 | 79.9% ±1.5, 133.3 to 119.2, area 11.6 to 10.3
+   62.3    18.9M   0.90M   3.10M   0.77M |   4.50 0.013 | judging 36% of the time |   4.27; 0.02 0.00 |   3.29; 0.02 0.00 | 77.4% ±1.6, 132.5 to 119.7, area 11.5 to 10.4 | 79.6% ±1.5, 133.3 to 119.6, area 11.6 to 10.4
+   72.8    22.0M   1.04M   3.62M   0.90M |   4.05 0.012 | judging 36% of the time |   4.11; 0.02 0.00 |   3.14; 0.02 0.00 | 78.8% ±1.5, 133.0 to 119.2, area 11.5 to 10.3 | 79.5% ±1.5, 133.4 to 119.3, area 11.6 to 10.3
+   83.3    25.1M   1.19M   4.12M   1.02M |   3.61 0.011 | judging 35% of the time |   3.95; 0.02 0.00 |   2.97; 0.02 0.00 | 80.6% ±1.4, 132.9 to 119.4, area 11.6 to 10.3 | 79.9% ±1.6, 133.4 to 119.2, area 11.6 to 10.2
+   93.8    28.1M   1.33M   4.63M   1.14M |   3.24 0.010 | judging 35% of the time |   3.82; 0.02 0.00 |   2.86; 0.02 0.00 | 79.5% ±1.6, 133.0 to 119.1, area 11.5 to 10.3 | 80.4% ±1.5, 133.6 to 119.5, area 11.6 to 10.3
+  104.3    31.2M   1.48M   5.14M   1.27M |   2.97 0.010 | judging 35% of the time |   3.72; 0.02 0.00 |   2.80; 0.02 0.00 | 79.3% ±1.5, 132.9 to 119.0, area 11.5 to 10.4 | 79.9% ±1.6, 133.3 to 119.2, area 11.5 to 10.3
+  114.7    34.3M   1.62M   5.63M   1.40M |   2.86 0.010 | judging 35% of the time |   3.67; 0.02 0.00 |   2.76; 0.02 0.00 | 80.4% ±1.4, 133.0 to 119.1, area 11.5 to 10.4 | 80.0% ±1.5, 133.5 to 119.3, area 11.5 to 10.4
+  120.0    35.7M   1.69M   5.86M   1.46M |   2.90 0.010 | judging 35% of the time |   3.64; 0.02 0.00 |   2.74; 0.02 0.00 | 77.0% ±1.6, 132.6 to 119.1, area 11.5 to 10.4 | 77.2% ±1.6, 133.3 to 119.6, area 11.6 to 10.2
+2026-12-29 10:23 done
+== final matches, one look, 10:23
+nets\small2\final.pt against nets/small1/final.pt, choosing from its own 1: 1800 games
+  wins 52.4% ±0.9, 129.6 to 128.5, area 11.4 to 11.3 (50% is even)
+nets\small2\final.pt against nets/big5/final.pt, choosing from its own 1: 1800 games
+  wins 50.7% ±0.9, 129.4 to 129.4, area 11.4 to 11.4 (50% is even)
+nets\small2\final.pt against nets/run2/final.net, choosing from its own 1: 1800 games
+  wins 78.4% ±0.9, 133.6 to 119.0, area 11.6 to 10.3 (50% is even)
+Tue Dec 29 10:28:03 RST 2026

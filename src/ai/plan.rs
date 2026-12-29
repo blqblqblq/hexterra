@@ -41,11 +41,27 @@ impl Plan {
         self.after.apply(m);
         true
     }
+    /// Exactly these moves, which must be legal. None if there are too many.
+    pub fn of(s: &State, moves: &[Move]) -> Option<Plan> {
+        let mut p = Plan::new(s);
+        moves.iter().all(|&m| p.play(m)).then_some(p)
+    }
     /// A plan of one raw move.
     pub fn single(s: &State, m: Move) -> Plan {
         let mut p = Plan::new(s);
         p.play(m);
         p
+    }
+}
+
+/// Whether `moves` do what `asked` does, whatever is converted before it and
+/// chosen after it.
+pub fn is_about(moves: &[Move], asked: &[Move]) -> bool {
+    let free = |m: &Move| matches!(m, Move::Burn | Move::Convert(_));
+    match asked.last() {
+        None => false,
+        Some(m) if free(m) => moves.first() == Some(m),
+        Some(m) => moves.iter().find(|m| !free(m)) == Some(m),
     }
 }
 
@@ -62,7 +78,12 @@ fn expand(base: &Plan, seat: usize, out: &mut Vec<Plan>) {
     let mut buf = MoveList::new();
     // Conversions are possible in these cases only.
     let flexible = s.phase == Phase::Actions
-        && matches!(s.pending(), None | Some(Pending::Spades { .. } | Pending::MayBuild { .. }));
+        && matches!(
+            s.pending(),
+            None | Some(
+                Pending::Spades { .. } | Pending::MayBuild { .. } | Pending::Workshop { .. }
+            )
+        );
     if !flexible {
         s.legal_moves(&mut buf);
         for &m in buf.iter() {
@@ -255,9 +276,12 @@ fn useful(s: &State, seat: usize, m: Move) -> bool {
             // Partial steps only with spades that would otherwise be lost.
             let Some(Pending::Spades { count, .. }) = s.pending() else { return false };
             let from = s.color_of(hex);
+            let steps = wheel_distance(from, color);
+            // Next to the Halflings' Driller one spade can take two steps.
+            let off = (steps > 1 && p.drilled() >> hex & 1 == 1) as u8;
             p.faction != GIANTS
-                && wheel_distance(from, color) == count
-                && wheel_distance(color, home) + count == wheel_distance(from, home)
+                && steps - off == count
+                && wheel_distance(color, home) + steps == wheel_distance(from, home)
         }
         // Spades can depend on workers that only exist after converting.
         Move::PowerAction(a @ 4..=5) => s.spades_usable(seat, a - 3, true, NONE, NONE),
@@ -275,7 +299,7 @@ fn useful(s: &State, seat: usize, m: Move) -> bool {
             steps == best || steps == 1
         }
         Move::PowerBridge(b) | Move::EngineerBridge(b) => {
-            let (u, v) = BRIDGES[b as usize];
+            let (u, v) = s.map().links()[b as usize];
             let ends: Mask = 1 << u | 1 << v;
             s.occupied & !p.all & ends == 0
         }

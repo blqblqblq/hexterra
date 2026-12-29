@@ -2,6 +2,7 @@
 
 use hexterra::ai::net::{Net, Shape};
 use hexterra::ai::{arena, bot::Bot, dataset, train};
+use hexterra::board::find_map;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -31,7 +32,8 @@ ai fit FILE [options]       train new networks on such a file; one game in 20 is
   --epochs N                times every position is used (default 10)
   --out, --rate             as above
   --against FILE            also judge this network; can be repeated
-ai match A B [options]      four-player games, two seats each
+ai match A B [options]      four-player games, two seats each; --map NAME for
+                            another map than the original
   --setups N                each is played six times (default 200)
 A and B: `random`, `greedy` or a network file: SMALL.net, BIG.pt or
 BIG.pt+SMALL.net, where the small one makes the shortlists. `FILE@200` lets the network
@@ -68,6 +70,10 @@ fn run() -> Result<(), String> {
     let threads = number(take("--threads")?, cores.saturating_sub(2) as u64)?.max(1) as usize;
     let seed = number(take("--seed")?, 1)?;
     let minutes = number(take("--minutes")?, 60)?.max(1);
+    if let Some(name) = take("--map")? {
+        let map = find_map(&name).ok_or(format!("unknown map: {name}"))?;
+        arena::MAP.store(map, std::sync::atomic::Ordering::Relaxed);
+    }
     let setups = number(take("--setups")?, 200)?.max(2) as usize;
     let out = PathBuf::from(take("--out")?.unwrap_or("nets".into()));
     let from = take("--from")?;

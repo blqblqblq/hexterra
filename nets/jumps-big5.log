@@ -1,0 +1,70 @@
+games of nets/big4/final.pt, judged by nets/big4/final.pt: 4509 decisions, jump +0.36 on average, spread 1.00, over 3 points 1.9%, over 5 0.3%, largest 7.1
+games of nets/big4/final.pt, judged by nets/big5/final.pt: 4509 decisions, jump +0.63 on average, spread 1.17, over 3 points 4.0%, over 5 0.7%, largest 10.2
+games of nets/big5/final.pt, judged by nets/big4/final.pt: 4541 decisions, jump +0.55 on average, spread 1.15, over 3 points 3.0%, over 5 0.6%, largest 16.2
+games of nets/big5/final.pt, judged by nets/big5/final.pt: 4541 decisions, jump +0.47 on average, spread 1.13, over 3 points 3.3%, over 5 0.4%, largest 9.4
+== games/2026-12-26-digging.json: 321 steps, the person in seat 1
+nets/big4/final.pt, the person's turns: 69 decisions, jump +0.97 on average, spread 1.45, over 3 points 7.2%, over 5 2.9%, largest 8.3
+nets/big4/final.pt, the others': 168 decisions, jump +0.59 on average, spread 0.71, over 3 points 0.0%, over 5 0.0%, largest 2.9
+  +8.3 round 4 seat 1: transform E6 to red and build | played: transform E6 to red and build
+  +5.4 round 4 seat 1: transform E6 to red and build | played: advance digging
+  +4.5 round 5 seat 1: convert 1 power to 1 coin, convert 1 power to 1 coin, convert 1 power to 1 coin, upgrade E6 to temple, favor 10 (1 water; 3 VP per trading house built), favor 4 (3 air) | played: convert 1 power to 1 coin, convert 1 power to 1 coin, conv
+  +4.4 round 6 seat 1: transform D1 to red and build | played: transform D1 to red and build
+  +3.0 round 3 seat 1: build E3, end turn | played: build E3
+nets/big5/final.pt, the person's turns: 69 decisions, jump +0.95 on average, spread 1.50, over 3 points 13.0%, over 5 1.4%, largest 6.8
+nets/big5/final.pt, the others': 168 decisions, jump +0.66 on average, spread 0.98, over 3 points 2.4%, over 5 0.6%, largest 5.2
+  +6.8 round 4 seat 1: transform E6 to red and build | played: transform E6 to red and build
+  +5.2 round 2 seat 3: pass, take 5 (1 worker 3 power), transform H3 to black | played: pass, take 3 (6 coins), transform I2 to blue
+  +4.7 round 1 seat 0: burn 1 power, burn 1 power, burn 1 power, burn 1 power, power 4: 1 spade, transform D7 to green and build | played: pass, take 3 (6 coins)
+  +4.4 round 6 seat 1: transform D1 to red and build | played: transform D1 to red and build
+  +4.2 round 0 seat 1: place D6 | played: place D6
+== games/2026-12-26-swarmlings.json: 289 steps, the person in seat 1
+nets/big4/final.pt, the person's turns: 51 decisions, jump +2.23 on average, spread 3.99, over 3 points 17.6%, over 5 13.7%, largest 16.5
+nets/big4/final.pt, the others': 165 decisions, jump +0.64 on average, spread 1.34, over 3 points 5.5%, over 5 1.8%, largest 8.2
+  +16.5 round 1 seat 1: upgrade G12 to stronghold | played: upgrade G12 to stronghold
+  +14.4 round 6 seat 1: power 6: 2 spades, transform H8 to blue and build | played: upgrade A3 to temple
+  +12.8 round 6 seat 1: power 4: 1 spade, transform H8 to blue and build | played: build H7
+  +12.7 round 1 seat 1: upgrade G12 to stronghold | played: priest to fire for 3
+  +8.2 round 6 seat 2: convert 1 power to 1 coin, burn 1 power, convert 1 power to 1 coin, build H1, end turn | played: convert 1 worker to 1 coin, convert 1 power to 1 coin, build H1, end turn
+nets/big5/final.pt, the person's turns: 51 decisions, jump +2.70 on average, spread 3.45, over 3 points 29.4%, over 5 15.7%, largest 14.3
+nets/big5/final.pt, the others': 165 decisions, jump +0.99 on average, spread 1.50, over 3 points 7.9%, over 5 2.4%, largest 9.1
+  +14.3 round 6 seat 1: power 4: 1 spade, transform H8 to blue and build | played: build H7
+  +12.7 round 1 seat 1: upgrade G12 to stronghold | played: upgrade G12 to stronghold
+  +12.1 round 1 seat 1: upgrade G12 to stronghold | played: priest to fire for 3
+  +10.5 round 6 seat 1: power 6: 2 spades, transform H8 to blue and build | played: upgrade A3 to temple
+  +9.1 round 6 seat 2: convert 1 worker to 1 coin, convert 1 power to 1 coin, build H1, end turn | played: convert 1 worker to 1 coin, convert 1 power to 1 coin, build H1, end turn
+== games/2026-12-26-witches.json: 317 steps, the person in seat 3
+nets/big4/final.pt, the person's turns: 64 decisions, jump +1.03 on average, spread 2.13, over 3 points 4.7%, over 5 3.1%, largest 12.2
+nets/big4/final.pt, the others': 173 decisions, jump +0.42 on average, spread 0.82, over 3 points 1.7%, over 5 0.0%, largest 3.5
+  +12.2 round 6 seat 3: power 3: bridge F6-G8, town 3 (7 VP, 2 workers), end turn | played: power 3: bridge F6-G8
+  +11.1 round 6 seat 3: power 3: bridge F6-G8, town 5 (9 VP, 1 priest), end turn | played: transform E3 to green and build
+  +3.5 round 1 seat 2: upgrade D2 to stronghold | played: upgrade D2 to temple, favor 11 (1 earth; 2 VP per dwelling built)
+  +3.2 round 6 seat 1: transform A6 to yellow and build, end turn | played: upgrade B4 to trading house
+  +3.2 round 5 seat 3: power 3: bridge F6-G8, town 5 (9 VP, 1 priest), end turn | played: convert 1 power to 1 coin
+nets/big5/final.pt, the person's turns: 64 decisions, jump +1.00 on average, spread 1.62, over 3 points 4.7%, over 5 3.1%, largest 10.6
+nets/big5/final.pt, the others': 173 decisions, jump +0.58 on average, spread 0.98, over 3 points 2.3%, over 5 0.0%, largest 4.8
+  +10.6 round 6 seat 3: transform E3 to green and build, town 5 (9 VP, 1 priest) | played: transform E3 to green and build
+  +6.4 round 6 seat 3: power 3: bridge F6-G8, town 3 (7 VP, 2 workers), end turn | played: power 3: bridge F6-G8
+  +4.8 round 6 seat 1: transform A6 to yellow and build, end turn | played: upgrade B4 to trading house
+  +4.7 round 6 seat 1: upgrade A5 to temple, favor 5 (2 fire; towns need 6 power), town 5 (9 VP, 1 priest) | played: upgrade A5 to temple, favor 5 (2 fire; towns need 6 power), town 5 (9 VP, 1 priest)
+  +3.4 round 5 seat 3: power 3: bridge F6-G8, town 5 (9 VP, 1 priest), end turn | played: convert 1 power to 1 coin
+== games/2026-12-27-swarmlings.json: 331 steps, the person in seat 0
+nets/big4/final.pt, the person's turns: 69 decisions, jump +1.59 on average, spread 2.05, over 3 points 24.6%, over 5 4.3%, largest 6.8
+nets/big4/final.pt, the others': 164 decisions, jump +0.43 on average, spread 0.87, over 3 points 0.6%, over 5 0.0%, largest 3.1
+  +6.8 round 3 seat 0: pass, take 2 (4 coins + cult step action) | played: pass, take 2 (4 coins + cult step action)
+  +6.2 round 4 seat 0: free trading house I4, town 5 (9 VP, 1 priest), end turn | played: build I2
+  +5.5 round 5 seat 0: free trading house E1 | played: free trading house H7
+  +4.8 round 6 seat 0: free trading house I8 | played: free trading house G8
+  +4.8 round 4 seat 0: free trading house I4, town 5 (9 VP, 1 priest), end turn | played: priest to earth for 2
+nets/big5/final.pt, the person's turns: 69 decisions, jump +1.52 on average, spread 1.67, over 3 points 18.8%, over 5 4.3%, largest 6.2
+nets/big5/final.pt, the others': 164 decisions, jump +0.67 on average, spread 1.10, over 3 points 7.3%, over 5 0.0%, largest 4.5
+  +6.2 round 1 seat 0: upgrade D2 to stronghold | played: upgrade D2 to stronghold
+  +5.8 round 2 seat 0: free trading house E1, town 4 (8 VP, 1 step on every cult) | played: free trading house D1
+  +5.3 round 3 seat 0: power 6: 2 spades, transform H3 to blue and build, end turn | played: convert 3 power to 1 worker
+  +4.8 round 2 seat 0: free trading house E1, town 4 (8 VP, 1 step on every cult) | played: power 4: 7 coins
+  +4.6 round 5 seat 0: free trading house F1 | played: free trading house H7
+
+real	3m10.468s
+user	0m0.045s
+sys	0m0.061s
+
+[exited with code 0]

@@ -4,9 +4,10 @@
 //! each way to split the four seats, so neither side gains from luck.
 
 use super::bot::*;
+use crate::board::*;
 use crate::data::*;
 use crate::*;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 
 pub const SPLITS: [u8; 6] = [0b0011, 0b0101, 0b0110, 0b1001, 0b1010, 0b1100];
 
@@ -54,8 +55,24 @@ pub fn random_factions(rng: &mut Rng) -> Vec<u8> {
     out
 }
 
+/// Set before anything is played, for games in the old turn order.
+pub static CLOCKWISE: AtomicBool = AtomicBool::new(false);
+
+/// Likewise, the map for all games.
+pub static MAP: AtomicU32 = AtomicU32::new(BASE_MAP);
+
+/// Likewise, whether all games have the extra tiles, and the special
+/// landscapes.
+pub static EXTRA: AtomicBool = AtomicBool::new(false);
+pub static LANDSCAPES: AtomicBool = AtomicBool::new(false);
+
 pub fn config(factions: Vec<u8>) -> Config {
-    Config { factions, convert_after_action: false, ..Config::new(4) }
+    let pass_order = !CLOCKWISE.load(Ordering::Relaxed);
+    let map = MAP.load(Ordering::Relaxed);
+    let extra = if EXTRA.load(Ordering::Relaxed) { Extra::ALL } else { Extra::default() };
+    let landscapes = LANDSCAPES.load(Ordering::Relaxed);
+    let convert_after_action = false;
+    Config { factions, pass_order, map, extra, landscapes, convert_after_action, ..Config::new(4) }
 }
 
 pub fn play_out(mut s: State, seats: [&Bot; 4], rng: &mut Rng, t: &mut Thinker) -> State {

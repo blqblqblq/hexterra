@@ -33,7 +33,7 @@ Add `--target-dir "$env:TEMP\hexterra"` after `run` or `test`.
 
 ## As a library
 
-`State` is 800 bytes of plain `Copy` data. `legal_moves` fills a reusable
+`State` is 880 bytes of plain `Copy` data. `legal_moves` fills a reusable
 buffer and `apply` plays a move; neither allocates. Copy the state to search
 ahead. `src/lib.rs` has a complete example.
 
@@ -149,7 +149,41 @@ How the engine handles situations that players often ask about:
   passes second also goes second next round. With `--clockwise` the first to
   pass starts and the others follow clockwise.
 
-Not included: expansions, promo tiles, other maps, faction auctions.
+With `--extra-tiles`, in `play` and `sim`, these join the other tiles, as in most
+competitive games online. The `board` has them by default (`--no-extra-tiles`
+leaves them out). Of the networks only small-tiles has learned them.
+
+- Town tiles: 11 points (one copy); 4 points and a step of shipping, or a longer
+  carpet for Fakirs and nothing more for Dwarves (two copies); 2 points, 2 keys
+  and 2 steps on every cult (one copy).
+- Bonus card: 3 power, and 3 points per shipping level when passing.
+- Round tile: 4 points per temple, then 2 coins per priest on the cult board.
+
+With `--landscapes`, in the same programs, every faction can place its special
+landscape once, as in the small expansion Special Landscapes. The `board` has
+this by default too (`--no-landscapes`). It replaces the tile when you transform a
+hex into your home terrain, and counts as a building of 1 power. The engine
+follows the rule sheet; where that leaves room:
+
+- What a faction needs first must be on the map at that moment: a temple that
+  became a sanctuary no longer counts.
+- Leftover spades of the same action cannot start from the landscape.
+- The Mermaids' Coral Reef scores its spade like any other. A town with the reef
+  may also skip another river hex.
+- The coins of a Fakirs' flight come after the whole action, so they cannot pay
+  for the dwelling built with it.
+- The Swarmlings' town must contain the Breeding Ground to grow. Towns that grow
+  together count the tiles they had. A tile for growing counts as a new
+  town: also 3 workers, and the points of the round tile.
+- Dwarves tunnel once with the spades of one cult reward, for no points.
+- When Nomads take the coin, Cultists count that as declined power.
+
+With `--map fire-ice-1`, `fire-ice-2`, `loon-lakes` or `fjords` in the same three
+programs, or the list for a new game on the page, you play on another map. The
+bots only trained on the original one. A big network is adapted to the map
+without training and still plays well; small ones play clearly worse there.
+
+Not included: other expansions, faction auctions.
 
 ## The big network
 

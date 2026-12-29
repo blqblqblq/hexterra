@@ -1,12 +1,13 @@
 //! Hex board as 128-bit masks.
 //!
-//! 9 rows alternate 13 and 12 hexes, numbered consecutively (113 in total).
+//! 10 rows alternate 13 and 12 hexes, numbered consecutively (125 in total); a
+//! map takes up 9 of them.
 //! With that numbering every neighbour sits at an offset of 1, 12 or 13, so
 //! "all neighbours of a set" is six shifts, whatever the size of the set.
 
 pub type Mask = u128;
-pub const HEXES: usize = 113;
-pub const ROWS: usize = 9;
+pub const HEXES: usize = 125;
+pub const ROWS: usize = 10;
 pub const ALL: Mask = (1 << HEXES) - 1;
 
 /// Terrain colours in terraforming-wheel order.
@@ -19,18 +20,244 @@ pub const GRAY: u8 = 5;
 pub const RED: u8 = 6;
 pub const COLOR_NAMES: [&str; 7] = ["yellow", "brown", "black", "blue", "green", "gray", "red"];
 
-/// y=yellow n=brown k=black b=blue g=green s=gray r=red .=river
-const LAYOUT: [&[u8]; ROWS] = [
-    b"nsgbyrnkrgbrk",
-    b"y..nk..yk..y",
-    b"..k.s.g.g.s..",
-    b"gby..rb.r.rn",
-    b"knrbknsy..gkb",
-    b"sg..yg...nsn",
-    b"...s.r.g.ykby",
-    b"ybn...bk.sns",
-    b"rksbrgyns.bgr",
+/// The grid has room for maps whose first row has 13 hexes and for those that
+/// start with 12: the latter leave out row 0, the former the last one. Hexes
+/// that are not on a map are neither land nor river.
+pub const MAP_ROWS: usize = 9;
+
+/// One map to play on.
+pub struct Map {
+    /// Its place in `MAPS`, or for a random board that in the file it came from,
+    /// counted on from there.
+    pub number: u32,
+    /// For options and saved games, and for people.
+    pub key: &'static str,
+    pub name: &'static str,
+    /// Its first row in the grid: 0, or 1 if that has 12 hexes.
+    pub top: usize,
+    pub river: Mask,
+    pub land: Mask,
+    /// Starting terrain, one mask per colour.
+    pub start: [Mask; 7],
+    ends: [(u8, u8); 255],
+    link_count: usize,
+    site_count: usize,
+}
+
+impl Map {
+    /// y=yellow n=brown k=black b=blue g=green s=gray r=red .=river
+    const fn new(
+        number: u32,
+        key: &'static str,
+        name: &'static str,
+        rows: [&[u8]; MAP_ROWS],
+    ) -> Map {
+        let top = 13 - rows[0].len();
+        let river = letter_mask(&rows, top, b'.');
+        let start = [
+            letter_mask(&rows, top, b'y'),
+            letter_mask(&rows, top, b'n'),
+            letter_mask(&rows, top, b'k'),
+            letter_mask(&rows, top, b'b'),
+            letter_mask(&rows, top, b'g'),
+            letter_mask(&rows, top, b's'),
+            letter_mask(&rows, top, b'r'),
+        ];
+        let mut map = Map::of(key, name, top, river, start);
+        map.number = number;
+        map
+    }
+
+    /// From masks instead of letters; `river` and `start` fill nine rows.
+    pub(crate) const fn of(
+        key: &'static str,
+        name: &'static str,
+        top: usize,
+        river: Mask,
+        start: [Mask; 7],
+    ) -> Map {
+        let (mut land, mut c) = (0, 0);
+        while c < 7 {
+            land |= start[c];
+            c += 1;
+        }
+        let site_count = find_bridges(land, river).1;
+        let (ends, link_count) = find_links(land, river);
+        Map { number: BASE_MAP, key, name, top, river, land, start, ends, link_count, site_count }
+    }
+    /// Every legal bridge site, as (lower hex, higher hex).
+    #[inline(always)]
+    pub fn bridges(&self) -> &[(u8, u8)] {
+        &self.ends[..self.site_count]
+    }
+    /// The ends of every bridge by its number: `bridges`, then the land bridges.
+    #[inline(always)]
+    pub fn links(&self) -> &[(u8, u8)] {
+        &self.ends[..self.link_count]
+    }
+    /// "E7": row letter, then column counted from 1, rivers included.
+    pub fn hex_name(&self, h: u8) -> String {
+        let (r, c) = row_col(h);
+        format!("{}{}", (b'A' + (r - self.top) as u8) as char, c + 1)
+    }
+    /// How many land hexes come before this one.
+    #[inline(always)]
+    pub fn land_index(&self, h: u8) -> usize {
+        (self.land & ((1 << h) - 1)).count_ones() as usize
+    }
+}
+
+/// The map of the base game, on which all networks have trained so far.
+pub const BASE_MAP: u32 = 0;
+/// The maps that are played online, as on terra.snellman.net.
+pub static MAPS: [Map; 5] = [
+    Map::new(
+        0,
+        "original",
+        "Original",
+        [
+            b"nsgbyrnkrgbrk",
+            b"y..nk..yk..y",
+            b"..k.s.g.g.s..",
+            b"gby..rb.r.rn",
+            b"knrbknsy..gkb",
+            b"sg..yg...nsn",
+            b"...s.r.g.ykby",
+            b"ybn...bk.sns",
+            b"rksbrgyns.bgr",
+        ],
+    ),
+    Map::new(
+        1,
+        "fire-ice-1",
+        "Fire & Ice, side 1",
+        [
+            b"n.nky.sgrbyb",
+            b"ry.bsr...ynks",
+            b"gk...ngy....",
+            b"ysgyk.brn.gbg",
+            b"..n..rkgs.nk",
+            b"gr..g...nb.sr",
+            b"s.ysbrg.rs.k",
+            b"kb.knsb.yk.rb",
+            b"sg.ryky.bn.n",
+        ],
+    ),
+    Map::new(
+        2,
+        "fire-ice-2",
+        "Fire & Ice, side 2",
+        [
+            b"nsgbnrnkrbgrk",
+            b"y..yk..yg..y",
+            b"..k.s.g.k.r..",
+            b"gby..rb.r.sn",
+            b"knrbyngy..gkr",
+            b"sg..ks...nsy",
+            b"...s.r.g.ykbn",
+            b"ybn...bk.snr",
+            b"bksbrgyns.bgs",
+        ],
+    ),
+    Map::new(
+        3,
+        "loon-lakes",
+        "Loon Lakes",
+        [
+            b"sbrnybyr..gb",
+            b"ykg..kn.gs.nk",
+            b"n..grs.kbr.y",
+            b"brs.yng..y.kr",
+            b"gy.kb..r.sgn",
+            b"s.ns.y.s.nkbr",
+            b"r...rgnky..s",
+            b"ybk.bsb..sg.b",
+            b"kn.g...grnyk",
+        ],
+    ),
+    Map::new(
+        4,
+        "fjords",
+        "Fjords",
+        [
+            b"gk.nysksyrkby",
+            b"bn.bgr.....n",
+            b"sgr..n.ksny.s",
+            b"...s..grbgr.",
+            b"rsy.br.nysn.k",
+            b"kn.gyg.sbg.s",
+            b"yb.kskb.nk.gr",
+            b"g.nrnyr...rb",
+            b"k..gbsb.gykny",
+        ],
+    ),
 ];
+pub fn find_map(key: &str) -> Option<u32> {
+    MAPS.iter().position(|m| m.key == key).map(|m| m as u32)
+}
+
+/// Which map something is on. As easy to copy as a number, but the map is at
+/// hand.
+#[derive(Clone, Copy)]
+pub struct On(pub &'static Map);
+impl PartialEq for On {
+    fn eq(&self, other: &On) -> bool {
+        self.0.number == other.0.number
+    }
+}
+impl Eq for On {}
+impl std::fmt::Debug for On {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        write!(f, "{} {}", self.0.key, self.0.number)
+    }
+}
+
+/// Random boards to play on besides `MAPS`, from `load_boards`.
+static BOARDS: std::sync::OnceLock<Vec<Map>> = std::sync::OnceLock::new();
+
+/// The map with this number.
+///
+/// # Panics
+/// If there is none.
+pub fn map_of(number: u32) -> &'static Map {
+    match MAPS.get(number as usize) {
+        Some(m) => m,
+        None => &BOARDS.get().expect("random boards are not loaded")[number as usize - MAPS.len()],
+    }
+}
+/// How many random boards there are; their numbers follow those of `MAPS`.
+pub fn board_count() -> usize {
+    BOARDS.get().map_or(0, |b| b.len())
+}
+
+/// A board in a file: the river and the starting terrain of every colour.
+const BOARD_BYTES: usize = 16 * 8;
+
+pub fn board_bytes(m: &Map) -> [u8; BOARD_BYTES] {
+    let mut out = [0; BOARD_BYTES];
+    let masks = std::iter::once(&m.river).chain(&m.start);
+    out.chunks_mut(16).zip(masks).for_each(|(to, x)| to.copy_from_slice(&x.to_le_bytes()));
+    out
+}
+
+/// Reads boards that `big boards` wrote, once per program, and returns how many.
+pub fn load_boards(path: &std::path::Path) -> std::io::Result<usize> {
+    let bytes = std::fs::read(path)?;
+    let read = |(k, b): (usize, &[u8])| {
+        let x: Vec<Mask> =
+            b.chunks(16).map(|x| Mask::from_le_bytes(x.try_into().unwrap())).collect();
+        let start: [Mask; 7] = x[1..].try_into().unwrap();
+        let whole = start.iter().fold(x[0], |a, m| a | m);
+        let top = (whole & ((1 << row_len(0)) - 1) == 0) as usize;
+        let number = (MAPS.len() + k) as u32;
+        Map { number, ..Map::of("random", "Random", top, x[0], start) }
+    };
+    let boards: Vec<Map> = bytes.chunks_exact(BOARD_BYTES).enumerate().map(read).collect();
+    if boards.is_empty() || bytes.len() % BOARD_BYTES != 0 || BOARDS.set(boards).is_err() {
+        return Err(std::io::Error::other("no random boards, or for the second time"));
+    }
+    Ok(board_count())
+}
 
 pub const fn row_len(r: usize) -> usize {
     13 - r % 2
@@ -98,14 +325,15 @@ const fn adjacency() -> [Mask; HEXES] {
 }
 pub static ADJ: [Mask; HEXES] = adjacency();
 
-const fn letter_mask(letter: u8) -> Mask {
+const fn letter_mask(rows: &[&[u8]; MAP_ROWS], top: usize, letter: u8) -> Mask {
     let mut m = 0;
     let mut r = 0;
-    while r < ROWS {
+    while r < MAP_ROWS {
+        assert!(rows[r].len() == row_len(r + top));
         let mut c = 0;
-        while c < row_len(r) {
-            if LAYOUT[r][c] == letter {
-                m |= 1u128 << (row_start(r) + c);
+        while c < rows[r].len() {
+            if rows[r][c] == letter {
+                m |= 1u128 << (row_start(r + top) + c);
             }
             c += 1;
         }
@@ -113,18 +341,6 @@ const fn letter_mask(letter: u8) -> Mask {
     }
     m
 }
-pub const RIVER: Mask = letter_mask(b'.');
-pub const LAND: Mask = ALL & !RIVER;
-/// Starting terrain, one mask per colour.
-pub const START_LAND: [Mask; 7] = [
-    letter_mask(b'y'),
-    letter_mask(b'n'),
-    letter_mask(b'k'),
-    letter_mask(b'b'),
-    letter_mask(b'g'),
-    letter_mask(b's'),
-    letter_mask(b'r'),
-];
 
 /// Spades needed between two colours on the wheel.
 #[inline(always)]
@@ -139,8 +355,8 @@ pub const fn wheel_distance(a: u8, b: u8) -> u8 {
 
 /// A bridge joins two land hexes two steps apart with only river between them.
 /// For a vertical bridge at the board's edge one side may be off the board.
-const fn find_bridges() -> ([(u8, u8); 128], usize) {
-    let mut out = [(0, 0); 128];
+const fn find_bridges(land: Mask, river: Mask) -> ([(u8, u8); 64], usize) {
+    let mut out = [(0, 0); 64];
     let mut n = 0;
     let mut u = 0;
     while u < HEXES {
@@ -155,12 +371,14 @@ const fn find_bridges() -> ([(u8, u8); 128], usize) {
             let (vr, vc, diagonal) = cands[i];
             if vr < ROWS && vc >= 0 && (vc as usize) < row_len(vr) {
                 let v = hex_at(vr, vc as usize);
-                let common = dilate(1 << u) & dilate(1 << v);
+                let both = dilate(1 << u) & dilate(1 << v);
+                // What is not on the map does not count.
+                let common = both & (land | river);
                 let ok = common != 0
-                    && common & LAND == 0
+                    && common & land == 0
                     && (!diagonal || common.count_ones() == 2)
-                    && LAND >> u & 1 == 1
-                    && LAND >> v & 1 == 1;
+                    && land >> u & 1 == 1
+                    && land >> v & 1 == 1;
                 if ok {
                     out[n] = (u as u8, v);
                     n += 1;
@@ -172,19 +390,41 @@ const fn find_bridges() -> ([(u8, u8); 128], usize) {
     }
     (out, n)
 }
-const FOUND: ([(u8, u8); 128], usize) = find_bridges();
-pub const BRIDGE_COUNT: usize = FOUND.1;
-/// Every legal bridge site, as (lower hex, higher hex).
-pub static BRIDGES: [(u8, u8); BRIDGE_COUNT] = {
-    let mut b = [(0, 0); BRIDGE_COUNT];
-    let mut i = 0;
-    while i < BRIDGE_COUNT {
-        b[i] = FOUND.0[i];
-        i += 1;
-    }
-    b
-};
 
+/// Land bridges, for the Engineers' Bridge Tower only: they run along the edge
+/// between two hexes of which at least one is land.
+const fn find_links(land: Mask, river: Mask) -> ([(u8, u8); 255], usize) {
+    let (sites, site_count) = find_bridges(land, river);
+    let mut out = [(0, 0); 255];
+    let mut n = 0;
+    while n < site_count {
+        out[n] = sites[n];
+        n += 1;
+    }
+    let mut u = 0;
+    while u < HEXES {
+        let (r, c) = row_col(u as u8);
+        let (right, left) =
+            if r % 2 == 0 { (c + 1, c as isize - 2) } else { (c + 2, c as isize - 1) };
+        let cands = [(r + 2, c as isize), (r + 1, right as isize), (r + 1, left)];
+        let mut i = 0;
+        while i < 3 {
+            let (vr, vc) = cands[i];
+            if vr < ROWS && vc >= 0 && (vc as usize) < row_len(vr) {
+                let v = hex_at(vr, vc as usize);
+                let common = dilate(1 << u) & dilate(1 << v) & (land | river);
+                let ends: Mask = 1 << u | 1 << v;
+                if common.count_ones() == 2 && common & land != 0 && ends & !land == 0 {
+                    out[n] = (u as u8, v);
+                    n += 1;
+                }
+            }
+            i += 1;
+        }
+        u += 1;
+    }
+    (out, n)
+}
 /// Iterates over the hexes in a mask.
 #[derive(Clone, Copy)]
 pub struct Bits(pub Mask);
@@ -199,10 +439,4 @@ impl Iterator for Bits {
         self.0 &= self.0 - 1;
         Some(h)
     }
-}
-
-/// "E7": row letter, then column counted from 1, rivers included.
-pub fn hex_name(h: u8) -> String {
-    let (r, c) = row_col(h);
-    format!("{}{}", (b'A' + r as u8) as char, c + 1)
 }

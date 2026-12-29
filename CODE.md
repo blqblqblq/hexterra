@@ -1,0 +1,226 @@
+# Code map
+
+What a new session would otherwise look up in the code. `CLAUDE.md` loads this
+file by itself. Trust it for planning; before changing something, read only the
+part of the code named here. **Update it in the same change** when a format, a
+program, a size or a script changes. It names functions, not line numbers.
+Written 29 Dec 2026 from the code and the logs.
+
+## Files
+
+| File | What |
+|---|---|
+| `src/state.rs` (2,400 lines) | `Config`, `Extra`, `State`, `Player`, `Pending`; all rules, moves and scoring |
+| `src/data.rs` | every number: factions, round tiles, bonus cards, favor and town tiles |
+| `src/board.rs` | maps as 128-bit masks, `MAPS`, colours, bridges |
+| `src/builder.rs` | random boards: `random_map`, the rules in `flaw` (the real boards pass them), 5 ms per board on one thread; `big boards FILE` writes many to a file |
+| `src/moves.rs` | `Move` (4 bytes) and its text form |
+| `src/ai/plan.rs` | `plans`: every sensible complete decision (a `Plan`: action, conversions, follow-ups) |
+| `src/ai/features.rs` | inputs of the small `.net` networks; its dense part is also input of the `.pt` ones |
+| `src/ai/big.rs` | everything of the `.pt` networks on the Rust side: inputs, options, practice games, matches, the link to Python |
+| `src/ai/search.rs` | reading ahead, `Memory` (what is kept between turns), `advise` (Show best move) |
+| `src/ai/bot.rs` | `Bot::parse`: names such as `FILE@200,width=8` |
+| `src/ai/arena.rs` | matches; `config()` is the game setup of ALL training and matches |
+| `src/ai/net.rs`, `train.rs`, `dataset.rs`, `greedy.rs` | the old small networks, their training, the hand-written yardstick |
+| `src/bin/big.rs`, `ai.rs`, `board.rs` + `board.html`, `src/main.rs` | the programs; `USAGE` at the top of each lists its options |
+| `big/model.py` | the network: `Layout`, `Block`, `Chooser`, `Far` (unused), `BigNet` |
+| `big/train.py` | trains from real results of games; also `Pool`, `Solo`, `load`, `save`, `play`, used by the others |
+| `big/small.py` | trains a small transformer to copy a bigger one |
+| `big/live.py` | trains a network on its own games while it plays them, with the new tiles and on all maps |
+| `big/boards.py` | what a network gets to know about a map: `Atlas`, tables on the card; `widen` |
+| `big/anymap.py` | turns a network that knows the original map by heart into one that takes the map as input |
+| `big/play.py` | a network plays itself and saves games, without learning |
+| `big/match.py`, `serve.py`, `label.py` | a match; answers for boards and `ai`; positions for copying into a `.net` |
+| `examples/` | `jumps` (surprises), `pace` (lines per second), `persistent`, `digging`, `bench`, `boards` (a page of random boards) |
+
+## The engine
+
+- `State` is plain data that is copied, never undone. `legal_moves` fills a list,
+  `apply` plays, `settle` goes on until someone has to choose. Rounds:
+  `start_round`, `next_turn`, `pass`, `end_round`.
+- Open choices (favor tile, town tile, power from neighbours, spades) are a stack
+  of `Pending`; the top one decides `to_move()`.
+- Factions 0 to 13: Alchemists, Darklings, Dwarves, Engineers, Halflings, Cultists,
+  Nomads, Fakirs, Giants, Chaos Magicians, Swarmlings, Mermaids, Witches, Auren.
+  Colours 0 to 6: yellow, brown, black, blue, green, gray, red.
+- Base tiles come first, extra ones after them: round tiles 0-7 and 8 (temples),
+  bonus cards 0-8 and 9 (points for shipping), town tiles 0-4 and 5 (2 keys),
+  6 (shipping), 7 (11 points).
+- Special landscape: `Player::landscape` is its hex or `NONE`; `landscape_open`
+  tells whether it may be placed; `Config::landscapes` puts them in play.
+- `Player::carpet` is the Fakirs' extra range from town tiles.
+
+## The transformer networks (`.pt`)
+
+| | dim | layers | heads | weights | sees order of passing |
+|---|---|---|---|---|---|
+| big1, big2 | 256 | 8 | 8 | 7.0M | no; no `Chooser` either |
+| big3, big3-openings, big4 | 256 | 8 | 8 | 7.8M | no |
+| big5 | 256 | 8 | 8 | 7.8M | yes |
+| small1, small2, small2-full, small-tiles (with `news`) | 128 | 4 | 4 | 1.2M | yes |
+
+All use the same code and files, so anything made for `big` works for `small`.
+Do not confuse them with the old small networks (`.net`), which run on the processor.
+
+- **82 tokens:** 77 land hexes, 4 players (player 0 is the one it looks from), 1 shared.
+- **Two ways to use it.** Judging: `forward` on the position after a move gives per
+  player `GROW` (points to come / 40), `WIN`, `AREA`, `CULTS`, `SIZE`. One look:
+  `before` + `Chooser` scores all options at once from the position before the move.
+- "Own 4" in a match: one look picks 4, judging picks the best of those. "Own 1":
+  only the one look.
+- Without `maps` in its shape it knows the original map by heart in `place` and `near`;
+  `moved` adapts it. With `maps` (small-maps) both come from the map: see below.
+- `grown` adds inputs or answers that start at zero. New inputs must come after
+  the existing ones, or it mixes up what was learned.
+
+### Format of a position (`encode` in `src/ai/big.rs`, read by `tokens` in `model.py`)
+One byte per input, 710 in all on the original map (679 before 29 Dec, evening):
+
+| Bytes | What |
+|---|---|
+| 77 | ground: colour + 8 × owner (4 = nobody) + 64 for a special landscape here + 128 for one on a river next to it |
+| 77 | building 0-5 (none, dwelling, trading house, temple, stronghold, sanctuary) + 8 if in a town + 16 << owner of a bridge end |
+| 77 | who can reach it: 1 << player |
+| 4 | home colours (7 = none) |
+| 4 × 87 | per player, `player` in `features.rs`; the counts in its comments are the positions |
+| 88 | shared, `shared` in `features.rs` |
+| 4 × 2 | largest area possible with one more building: anywhere, and without spades |
+| 4 × 5 | news per player: holds card 9, carpet, landscape placed, could place it now, tiles of the town with the Swarmlings' one |
+| 11 | news shared: temple round tile now, next, later; card 9 free, its coins; town tiles 5, 6, 7 left; tiles in play, landscapes in play, clockwise |
+
+In a base game with the usual turn order the news is all zeros (`write_news`).
+The three kinds of extra tiles have one input: all in play or none.
+
+- `.pos` record, 755 bytes (724 before): input, 1 byte flags (1 = kept apart to judge by), 22
+  numbers of 16 bits (targets, in 64ths of a point; see `TARGETS` and `write`).
+- `.look` record, 1240 bytes (1209 before): input, flags, number of options, 12 options of 42
+  bytes with their value (2 bytes each).
+- An option (`describe`): 8 move codes, 4 counts of conversions, 18 facts
+  afterwards, 4 differences, 4 changed hexes. Move codes are in `code`:
+  1-119, and 120-129 for card 9 (take, pass), landscape, sandstorm with it, coin
+  instead of power, `TownPoints`, `TownCult`. Hex kind 7 is a landscape, 63 land next
+  to one on a river. `Chooser.CLOSEST` tells networks without `news` what comes closest.
+- `big layout` prints the sizes; Python reads them from there (`Layout`). Boards give
+  them to `serve.py` themselves (`--layout`), so `big.exe` need not match.
+- Saved positions from before do not fit the new sizes: use them with the old copy of
+  `big.exe`, or add zeros after byte 679.
+- Other sizes must change on both sides: `PER_PLAYER`, `SHARED` in `features.rs`
+  and `model.py`. The small `.net` files depend on them too.
+
+### Any map: `maps` in the shape (30 Dec)
+- `State` and `Player` hold a reference to their `Map` (`On`); `map_of(number)` finds one:
+  0-4 are `MAPS`, from 5 on the random boards of the file that `load_boards` read
+  (128 bytes each: river, then the start of every colour). The last 2,000 (`HELD_BOARDS`) are
+  only for games to judge by and for matches.
+- `big ... --wide` (`WIDE`): positions of all maps have one size, 723 bytes (records 768 and
+  1253): room for 80 land hexes, those left over as empty land, and the number of the map
+  in 4 bytes at the end. Without it nothing changed. `widen` in `boards.py` makes wide ones
+  of saved ones. Boards send the usual form, and `serve.py` widens it.
+- `Atlas` works out per map, from land, river and colours: `pair`, what two hexes are to
+  each other (distance, shipping, bridge: 208 kinds), and `facts`, 63 counts of what is
+  around a hex. 102,000 maps take 5 seconds and 1.2 GB on the card. `Sites` in `model.py`
+  makes `place` and `near` from those. Tokens of hexes that are not there are 0 and hidden.
+- `BigNet.anywhere` turns a network into such a one with the same answers: what does not
+  follow from the inputs stays on top (`by_heart`, `heart` 1 to 0) while `anymap.py` fades it out.
+- Random boards: `D:/hexterra/boards/random-1.bin`, 102,000 (`big boards FILE --count N --seed 1`).
+
+### News: the extra tiles, landscapes and turn order
+- Only networks with `news` in their shape see these inputs: `grown(layout, news=True)`
+  adds them to any network, at first without effect. big1 to big5, small1, small2 and
+  small2-full do not have them: for those a landscape is a dwelling.
+- `arena::config` has them off. `big match --extra-tiles --landscapes --clockwise` (and
+  `match.py`) turn them on; `big solo --mix` draws them per game (`mixed`): 25% plain,
+  35% tiles, 30% both, 10% only landscapes, and 30% of all clockwise.
+- `--tries X`: in that share of the games with something new a player must once take
+  card 9, a given new town tile or place the landscape (`Try`). Moves before it do not
+  learn from what came after (`cut` in `teach`). The best option of each new kind is
+  always among those compared (`is_new`, `shorten`).
+- Still not seen, without `maps`: on other maps everything that `moved` can't work out.
+
+## Training: five programs
+
+| Program | Learns from | Used for |
+|---|---|---|
+| `big/train.py` | real results mixed with its own later guesses (`teach`, `LAMBDA` 0.96) | big1 to big5 |
+| `big/live.py` | the same, from games that it plays meanwhile; all kinds mixed | small-tiles, small-maps |
+| `big/anymap.py` | the answers of the network it was, in saved games on the original map | small-maps-start |
+| `big/small.py` | what a stronger network thinks; no results | small1, small2, small2-full |
+| `ai train` | as the first, on the processor | the `.net` networks |
+
+- `train.py --only-stock --stock FOLDER` learns from saved games only (big5);
+  `--from FILE` goes on from a network and keeps its size (only done with big ones
+  so far); `--order` adds that input.
+- `play.py JUDGE FOLDER --player SMALL --sparse 65 --keep 1` makes such a stock: the
+  small one plays, the judge rates about 1 move in 65.
+- `small.py --full`: options are worth what the big one thinks of the positions
+  after them. That made small2-full much better than small2 (own look otherwise).
+- **Copying only teaches what the big one knows.** For anything new to all networks
+  (extra tiles, landscapes) use real results: `live.py`.
+- `live.py` learns every position about 4 times and plays the rest of the time. All games
+  start at once, so the first lines come after a few minutes; that time does not count.
+  Its log: which part of the final lead it explains per kind of game, next to the network
+  it began as, on games neither learned from; then matches against that one.
+- `live.py --remind 30`: in base games, both turn orders, it also stays close to what the
+  network it began as thinks (`remind`, `remind_choice`). With 2, and not in clockwise
+  games, it slowly forgot the base game: 44.4% after half an hour. How far it drifts
+  shows within 1,000 steps on saved games, so settings can be compared in minutes.
+- `live.py --boards FILE`: a fifth of the games on random boards, the others on the five real
+  ones. Then its log is per map, "boards" against "new boards" shows whether it learns
+  boards by heart, and it is reminded in all games on the original map.
+- Speed: small1 played about 95 games a second with big4 judging (4.66M games, 14.7M
+  positions in all). Small2-full took 2 hours, small1 and big5 8 hours each.
+- Every run: `nets/NAME.log`, `nets/NAME/final.pt`, `latest.pt` to go on from, copies
+  `at-MIN.pt`. Pause: a file `pause` in `nets/NAME`. Making games stops at a file
+  `stop` in its own folder.
+- The scripts `big/run-*.sh` hold the exact commands and end with the final matches.
+
+## Programs and their copies
+
+`big/*.exe` are copies of the built `big` program, not in git. The first five
+have the old format (679, 724, 1209), the others the new one (710, 755, 1240).
+
+| Copy | Can do more than the one before | Used by |
+|---|---|---|
+| `big.exe` | | `serve.py`, so boards and `ai`; default of the Python programs |
+| `big-new.exe` | `--sparse` | |
+| `big-copy.exe` | `imitate`, `--clockwise` | small1, small2 |
+| `big-games.exe` | `solo --guests`: a small network plays, the big one only judges | small1's games, big5 |
+| `big-full.exe` | `imitate --full` | small2-full |
+| `big-tiles.exe` | new format, `--map`, `--extra-tiles`, `--landscapes`, `--mix`, `--tries`, `--trace` | small-tiles, `live.py` |
+| `big-maps.exe` | `boards`, `--wide`, `--boards`, `--random` | small-maps, `anymap.py` |
+
+Use `--exe big/big-maps.exe` for matches (`--map NAME`, `--boards FILE`); it works for all networks, old ones too. Give a new copy its own name instead of
+replacing one that a script uses.
+
+How the two sides talk: Rust writes a number of 32 bits (how many positions, or
+bit 30 `LOOK` for comparing options; bits 26-29 the map for boards, or which
+network must answer in practice games; bit 31 the rival in matches), then the
+positions; Python writes back the answers.
+
+    # build all programs (short path, or linking fails)
+    CARGO_TARGET_DIR="$LOCALAPPDATA/Temp/hexterra" cargo build --release
+    # board; needs big/.venv for a .pt file
+    "$LOCALAPPDATA/Temp/hexterra/release/board.exe" --bot nets/small2-full/final.pt --think 1
+    # match on instinct, 6 games per setup
+    big/.venv/Scripts/python.exe big/match.py A.pt B.pt --helper nets/run3/stopped.net --exe big/big-tiles.exe --setups 300 --own 1
+
+## The board
+
+`board.rs` serves `board.html` (built into the program: rebuild after a change) on
+port 7878. `GET /state` is everything as JSON and also the format of saved games;
+`POST /move /undo /new /restart /pause /next /persistent /hint /ask`. One thread,
+`play_bots`, plays the bots. `Game::open` replays a saved game from its log text, so
+changing how moves are written breaks old games. "Extra tiles" and "landscapes" are
+two separate boxes for a new game, both on by default (the user, 29 Dec); only here,
+not in training and matches.
+
+## Tests
+
+`cargo test`, without `--release`: the test profile is optimised. Building takes
+about 15 seconds, `ai` and `big` 25 to 30 each, the others 2 or less; run them side
+by side with `--test NAME`. `memory_gives_advice` in `big` fails every time since at
+least 29 Dec (`kept.size() > 1`, not looked into yet). Per file:
+`rules` (53 tests, one small position per rule), `random` (whole random games with checks,
+also with extra tiles and landscapes), `replay` (two real games from Snellman's site),
+`ai` (plans, `.net` networks, search), `big` (inputs, practice games, matches,
+`Memory`; without a graphics card), `wide` (all maps and random boards), `board` (maps, masks and random boards).

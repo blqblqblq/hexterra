@@ -10,7 +10,10 @@ use crate::data::*;
 use crate::*;
 
 const PER_HEX: usize = 12;
-pub const SPARSE: usize = HEXES * PER_HEX;
+/// Hexes from the first row of the map on. For another map than the original
+/// the small networks have learned nothing about them.
+const ON_MAP: usize = 113;
+pub const SPARSE: usize = ON_MAP * PER_HEX;
 pub const PER_PLAYER: usize = 87;
 pub const SHARED: usize = 88;
 pub const DENSE: usize = 4 * PER_PLAYER + SHARED;
@@ -79,10 +82,12 @@ fn fill<const RAW: bool>(s: &State, seat: usize, out: &mut [f32; DENSE]) {
     for p in &s.stack[..s.depth as usize] {
         let o = &mut open[p.player() as usize];
         match *p {
-            Pending::Leech { player, amount } => o.leech += s.leech_gain(player as usize, amount),
+            Pending::Leech { player, amount, .. } => {
+                o.leech += s.leech_gain(player as usize, amount)
+            }
             Pending::Spades { count, .. } => o.spades += count,
             Pending::Favor { .. } => o.favors += 1,
-            Pending::Town { .. } => o.towns += 1,
+            Pending::Town { .. } | Pending::Growth { .. } => o.towns += 1,
             _ => {}
         }
     }
@@ -101,13 +106,16 @@ fn fill<const RAW: bool>(s: &State, seat: usize, out: &mut [f32; DENSE]) {
 fn hexes(s: &State, seat: usize, f: &mut Features) {
     let me = &s.players()[seat];
     f.n_sparse = 0;
+    let first = row_start(s.map().top);
     let mut add = |m: Mask, plane: usize| {
         for h in Bits(m) {
-            f.sparse[f.n_sparse] = (h as usize * PER_HEX + plane) as u16;
+            f.sparse[f.n_sparse] = ((h as usize - first) * PER_HEX + plane) as u16;
             f.n_sparse += 1;
         }
     };
-    add(me.dwellings(), 0);
+    // Special landscapes look like dwellings; networks know nothing closer.
+    let huts = |p: &Player| p.dwellings() | p.landscape_mask() & p.map().land;
+    add(huts(me), 0);
     add(me.trading, 1);
     add(me.temples, 2);
     if me.has_stronghold() {
@@ -119,7 +127,7 @@ fn hexes(s: &State, seat: usize, f: &mut Features) {
     let (mut small, mut medium, mut big) = (0, 0, 0);
     for (i, q) in s.players().iter().enumerate() {
         if i != seat {
-            small |= q.dwellings();
+            small |= huts(q);
             medium |= q.trading | q.temples;
             big |= q.big_mask();
         }
@@ -136,6 +144,8 @@ fn hexes(s: &State, seat: usize, f: &mut Features) {
     }
 }
 
+/// Which of the extra tiles are held or left is no input here or in `shared`,
+/// as networks were trained without them; see `NEWS_PLAYER` in `big.rs`.
 fn player<const RAW: bool>(
     s: &State,
     i: usize,
@@ -173,8 +183,8 @@ fn player<const RAW: bool>(
     w.flag(p.has_stronghold());
     w.flag(p.has_sanctuary()); // 37
     w.bits(p.favors as u32, FAVOR_COUNT); // 49
-    (0..BONUS_COUNT).for_each(|b| w.flag(p.bonus as usize == b)); // 58
-    // The big network also gets to know in which order: 2 for the first.
+    (0..BASE_BONUS).for_each(|b| w.flag(p.bonus as usize == b)); // 58
+                                                                 // The big network also gets to know in which order: 2 for the first.
     match s.passed_after(i) {
         Some(k) if RAW && p.passed => w.put(2.0 + k as f32),
         _ => w.flag(p.passed),
@@ -218,15 +228,15 @@ fn shared<const RAW: bool>(s: &State, seat: usize, w: &mut Writer<RAW>) {
     w.bits(tile(round), 8);
     w.bits(tile(round + 1), 8);
     w.bits((round + 2..6).fold(0, |m, r| m | tile(r)), 8); // 31
-    w.bits(s.bonus_free as u32, BONUS_COUNT);
-    s.bonus_coins.iter().for_each(|&c| w.num(c, 0.2)); // 49
+    w.bits(s.bonus_free as u32, BASE_BONUS);
+    s.bonus_coins[..BASE_BONUS].iter().for_each(|&c| w.num(c, 0.2)); // 49
     w.bits(s.power_used as u32, 6); // 55
     s.cult_spaces.iter().for_each(|[a, b]| {
         w.num(*a, 1.0);
         w.num(*b, 0.33);
     }); // 63
     s.favors_left.iter().for_each(|&k| w.num(k, 0.33)); // 75
-    s.towns_left.iter().for_each(|&k| w.num(k, 0.5)); // 80
+    s.towns_left[..BASE_TOWNS].iter().for_each(|&k| w.num(k, 0.5)); // 80
     w.num(s.n_passed, 0.25);
     w.num(s.actions_left, 0.5);
     w.flag(s.phase == Phase::Placement);
@@ -237,7 +247,7 @@ fn shared<const RAW: bool>(s: &State, seat: usize, w: &mut Writer<RAW>) {
     let (mut now, mut later) = (0u8, 0u8);
     for r in round..5 {
         let t = &SCORING[s.scoring[r] as usize];
-        let gain = p.cults[t.cult] / t.per;
+        let gain = p.rewards(t);
         if r == round {
             now = gain;
         } else {

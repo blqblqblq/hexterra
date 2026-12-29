@@ -1,8 +1,16 @@
 //! The part of the big network's training that runs on the processor.
 //! `big/train.py` starts it; see there.
 
-use hexterra::ai::{big, bot::Bot, net::Net, train::Play};
+use hexterra::ai::{
+    arena::{CLOCKWISE, EXTRA, LANDSCAPES, MAP},
+    big,
+    bot::Bot,
+    net::Net,
+    train::Play,
+};
 use hexterra::board::*;
+use hexterra::builder::random_map;
+use hexterra::Rng;
 use std::io::Write;
 use std::path::Path;
 use std::sync::Arc;
@@ -10,6 +18,7 @@ use std::time::Duration;
 
 const USAGE: &str = "\
 big layout                  the map and the format of a position, as JSON
+big boards FILE [options]   builds random boards to practise on: --count N
 big collect DIR [options]   play games of a small network and save the positions
   --from FILE               that network
   --search N, --every K     look into N positions for one in K decisions (0, 4)
@@ -24,6 +33,12 @@ big collect DIR [options]   play games of a small network and save the positions
                             position that turned out to be a surprise
   --openings X              share of the games in which someone must or must not
                             build the stronghold in round 1 (default 0)
+  --mix                     (solo) games with and without the extra tiles, the
+                            special landscapes and the clockwise turn order
+  --tries X                 (solo) share of the games with something new in which
+                            a player must try it once (default 0)
+  --trace X                 what is left of the real result after each decision,
+                            against a later guess (default 0.96)
 big solo DIR [options]      the big network plays itself, answering on stdin;
                             --from, --chunk, --prefix, --keep, --area, --fade,
                             --top and --tables as above and below
@@ -32,12 +47,24 @@ big solo DIR [options]      the big network plays itself, answering on stdin;
                             shortlist of N in one look (default 4, never)
   --sparse N                then judge and save only about one move in N, and
                             play the others after one look: more games (1)
+  --guests A.net,B.net      the big network only judges and the first rival
+                            plays; the others and these join a fifth of the
+                            games
   --rivals N                N other networks answer too and have two seats in
                             half of the games (0)
 big label FILE [options]    positions for a small network to copy the big one's
                             judgement, which answers on stdin; then `ai fit`
   --from A.net,B.net        small networks that play
   --positions N, --tables N   how many; games at a time
+big imitate DIR OWN [options]  what the big network thinks of positions of
+                            many games, for a smaller transformer to copy; both
+                            answer on stdin, the small one as number 1
+  --from A.net,B.net        small networks that play the games in DIR
+  --tables N, --own N       so many of those at a time, and of the copy itself
+  --own-from M              which plays along after M minutes, in OWN
+  --every A,B               ask about one decision in so many (50,12)
+  --full                    options are worth what it thinks of the positions
+                            after them, not what it thinks in one look
 big match RIVAL [options]   let the big network play, which answers on stdin;
                             RIVAL `big` is another one that answers as well
   --from FILE               small network that makes the shortlist
@@ -46,7 +73,13 @@ big match RIVAL [options]   let the big network play, which answers on stdin;
                             one look; 1 plays what comes first
   --rival-look N            the same for a RIVAL `big` (default 0: as --top)
   --setups N, --tables N    six games each; games at the same time (60, 256)
-All: --threads N, --seed N";
+All: --threads N, --seed N, --clockwise (the old turn order), --extra-tiles,
+     --landscapes\n\
+     --map NAME (layout, collect and match: another map than the original),
+     --wide (layout, solo and match: positions of all maps have one size and say
+     which map it is), --boards FILE (random boards, from `big boards`; solo
+     then plays on all maps with --random X as the share of random boards, 0.2,
+     and match on the boards that are never practised on)";
 
 fn main() {
     if let Err(e) = run() {
@@ -57,6 +90,26 @@ fn main() {
 
 fn run() -> Result<(), String> {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
+    let mut given =
+        |name: &str| args.iter().position(|a| a == name).map(|k| args.remove(k)).is_some();
+    for (name, to) in
+        [("--clockwise", &CLOCKWISE), ("--extra-tiles", &EXTRA), ("--landscapes", &LANDSCAPES)]
+    {
+        if given(name) {
+            to.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+    let mix = given("--mix");
+    big::WIDE.store(given("--wide"), std::sync::atomic::Ordering::Relaxed);
+    if let Some(k) = args.iter().position(|a| a == "--map").filter(|k| k + 1 < args.len()) {
+        let name = args.drain(k..k + 2).nth(1).unwrap();
+        let map = find_map(&name).ok_or(format!("unknown map: {name}"))?;
+        if map != BASE_MAP && !["layout", "collect", "match"].map(String::from).contains(&args[0]) {
+            return Err("networks train on the original map only".into());
+        }
+        MAP.store(map, std::sync::atomic::Ordering::Relaxed);
+    }
+    let full = args.iter().position(|a| a == "--full").map(|k| args.remove(k)).is_some();
     let mut take = |name: &str| -> Option<String> {
         let k = args.iter().position(|a| a == name).filter(|k| k + 1 < args.len())?;
         args.remove(k);
@@ -71,7 +124,10 @@ fn run() -> Result<(), String> {
     let seed = number(take("--seed"), 1)? as u64;
     let from = take("--from");
     let mut play = Play::new(number(take("--search"), 0)?);
-    play.every = number(take("--every"), play.every)?.max(1);
+    let every = take("--every").unwrap_or("50,12".into());
+    if !every.contains(',') {
+        play.every = number(Some(every.clone()), 1)?.max(1);
+    }
     let minutes = number(take("--minutes"), usize::MAX)?.min(100_000);
     let positions = number(take("--positions"), usize::MAX)?;
     let chunk = number(take("--chunk"), 65536)?.max(1);
@@ -83,7 +139,17 @@ fn run() -> Result<(), String> {
     };
     let openings = decimal(take("--openings"), 0.0)?;
     let again = decimal(take("--again"), 0.0)?;
-    let how = big::Practice { area, keep: number(take("--keep"), 1)?.max(1), openings, again };
+    let tries = decimal(take("--tries"), 0.0)?;
+    let trace = decimal(take("--trace"), big::Practice::default().trace)?.clamp(0.0, 1.0);
+    let keep = number(take("--keep"), 1)?.max(1);
+    let boards = take("--boards");
+    if let Some(path) = &boards {
+        load_boards(Path::new(path)).map_err(|e| format!("{path}: {e}"))?;
+    }
+    let random = decimal(take("--random"), 0.2)?;
+    let maps = boards.is_some().then_some(random);
+    let how = big::Practice { area, keep, openings, again, mix, tries, trace, maps };
+    let count = number(take("--count"), 100_000)?;
     let look = take("--look");
     let rival_look = take("--rival-look");
     let look_from = Duration::from_secs_f32(60.0 * decimal(take("--look-from"), 1e6)?.max(0.0));
@@ -96,6 +162,9 @@ fn run() -> Result<(), String> {
         [a?, b?]
     };
     let extra = number(take("--extra"), 2)?;
+    let guests = take("--guests");
+    let own = number(take("--own"), 0)?;
+    let own_from = decimal(take("--own-from"), 0.0)?;
     let sparse = number(take("--sparse"), 1)?.max(1);
     let rivals = number(take("--rivals"), 0)?.min(15);
     let top = number(take("--top"), 8)?;
@@ -106,21 +175,37 @@ fn run() -> Result<(), String> {
         Ok(Arc::new(Net::load(Path::new(&path)).map_err(|e| format!("{path}: {e}"))?))
     };
     let words: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
+    let wide = big::WIDE.load(std::sync::atomic::Ordering::Relaxed);
+    if boards.is_some() && !wide {
+        return Err("--boards needs --wide".into());
+    }
+    if wide && !["layout", "solo", "match"].contains(&words[0]) {
+        return Err(format!("{} does not know --wide", words[0]));
+    }
     match words[..] {
+        ["boards", file] => {
+            let next = std::sync::atomic::AtomicUsize::new(0);
+            let build = || {
+                let mut found = vec![];
+                loop {
+                    let k = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    if k >= count {
+                        return found;
+                    }
+                    let mut rng = Rng::new(seed.wrapping_mul(1_000_003).wrapping_add(k as u64));
+                    found.push((k, board_bytes(&random_map(&mut rng))));
+                }
+            };
+            let mut all: Vec<_> = std::thread::scope(|scope| {
+                let handles: Vec<_> = (0..threads).map(|_| scope.spawn(build)).collect();
+                handles.into_iter().flat_map(|h| h.join().unwrap()).collect()
+            });
+            all.sort();
+            let bytes: Vec<u8> = all.iter().flat_map(|b| b.1).collect();
+            std::fs::write(file, bytes).map_err(|e| format!("{file}: {e}"))
+        }
         ["layout"] => {
-            let hexes: Vec<_> = Bits(LAND).map(|h| [row_col(h).0, row_col(h).1]).collect();
-            let river: Vec<_> = Bits(RIVER).map(|h| [row_col(h).0, row_col(h).1]).collect();
-            let index = |h: u8| Bits(LAND).position(|x| x == h).unwrap();
-            let bridges: Vec<_> = BRIDGES.iter().map(|&(u, v)| [index(u), index(v)]).collect();
-            println!(
-                "{{\"input\":{},\"record\":{},\"option\":{},\"most\":{},\"decision\":{},\"land\":{hexes:?},\"river\":{river:?},\
-                 \"bridges\":{bridges:?}}}",
-                big::INPUT,
-                big::RECORD,
-                big::OPTION,
-                big::MOST,
-                big::DECISION
-            );
+            println!("{}", big::layout(MAP.load(std::sync::atomic::Ordering::Relaxed)));
             Ok(())
         }
         ["collect", dir] => {
@@ -144,6 +229,14 @@ fn run() -> Result<(), String> {
         ["solo", dir] => {
             let helper = load()?;
             let look = number(look, 4)?.max(1);
+            let guest =
+                |p: &str| Net::load(Path::new(p)).map(Arc::new).map_err(|e| format!("{p}: {e}"));
+            let guests = guests
+                .map(|v| v.split(',').filter(|p| !p.is_empty()).map(guest).collect())
+                .transpose()?;
+            if guests.is_some() && rivals == 0 {
+                return Err("--guests needs a rival that plays".into());
+            }
             let o = big::Solo {
                 helper,
                 top,
@@ -152,6 +245,7 @@ fn run() -> Result<(), String> {
                 extra,
                 sparse,
                 rivals,
+                guests,
                 how,
                 fade,
                 chunk,
@@ -163,6 +257,34 @@ fn run() -> Result<(), String> {
                 (std::io::BufWriter::new(std::io::stdout().lock()), std::io::stdin().lock());
             match big::solo(&o, Path::new(dir), &prefix, &mut ask, &mut answer) {
                 // The other end is done with us.
+                Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => Ok(()),
+                r => r.map_err(|e| e.to_string()),
+            }
+        }
+        ["imitate", dir, own_dir] => {
+            let names = from.ok_or("--from FILE is missing")?;
+            let load =
+                |p: &str| Net::load(Path::new(p)).map(Arc::new).map_err(|e| format!("{p}: {e}"));
+            let helpers = names.split(',').map(load).collect::<Result<Vec<_>, _>>()?;
+            let (a, b) = every.split_once(',').ok_or("--every takes two numbers")?;
+            let every = [number(Some(a.into()), 1)?.max(1), number(Some(b.into()), 1)?.max(1)];
+            let own_from = Duration::from_secs_f32(60.0 * own_from.max(0.0));
+            let o = big::Imitate {
+                helpers,
+                helped: tables,
+                own,
+                own_from,
+                every,
+                full,
+                openings,
+                chunk,
+                seed,
+                threads,
+            };
+            let (mut ask, mut answer) =
+                (std::io::BufWriter::new(std::io::stdout().lock()), std::io::stdin().lock());
+            let dirs = [Path::new(dir), Path::new(own_dir)];
+            match big::imitate(&o, dirs, &prefix, &mut ask, &mut answer) {
                 Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => Ok(()),
                 r => r.map_err(|e| e.to_string()),
             }
@@ -185,7 +307,19 @@ fn run() -> Result<(), String> {
             let duel = rival == "big";
             let rival = if duel { Bot::Greedy } else { Bot::parse(rival)? };
             let (helper, look) = (load()?, [number(look, 0)?, number(rival_look, 0)?]);
-            let o = big::Contest { helper, duel, top, look, rival, setups, seed, threads, tables };
+            let boards = boards.is_some();
+            let o = big::Contest {
+                helper,
+                duel,
+                top,
+                look,
+                rival,
+                boards,
+                setups,
+                seed,
+                threads,
+                tables,
+            };
             let (mut ask, mut answer) =
                 (std::io::BufWriter::new(std::io::stdout().lock()), std::io::stdin().lock());
             let (r, areas) = big::contest(&o, &mut ask, &mut answer).map_err(|e| e.to_string())?;

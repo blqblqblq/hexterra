@@ -1,0 +1,32 @@
+2026-12-29 23:47 1.12 million weights
+minutes  learned  by heart | error while learning | on games kept apart, without what it knows by heart, and nets/small-tiles/final.pt where there are two numbers
+    3.0     1.1M      80% | 4.062 0.0138 | lead off by 5.51, explains 58.3% 69.9% | same choice 78.3%, costs 0.40 0.22
+    6.1     2.2M      59% | 4.766 0.0173 | lead off by 5.45, explains 58.8% 70.1% | same choice 78.9%, costs 0.38 0.22
+    9.2     3.4M      39% | 4.147 0.0156 | lead off by 5.26, explains 59.5% 70.1% | same choice 79.6%, costs 0.37 0.22
+   12.3     4.5M      18% | 3.788 0.0147 | lead off by 4.67, explains 61.7% 70.1% | same choice 81.6%, costs 0.33 0.22
+   15.4     5.6M       0% | 3.973 0.0151 | lead off by 2.62, explains 67.5% 70.1% | same choice 87.6%, costs 0.25 0.22
+   18.5     6.8M       0% | 3.397 0.0132 | lead off by 0.94, explains 69.9% 70.1% | same choice 91.8%, costs 0.22 0.22
+   21.6     7.9M       0% | 2.475 0.0102 | lead off by 0.80, explains 70.0% 70.1% | same choice 92.2%, costs 0.22 0.22
+   24.7     9.0M       0% | 1.922 0.0082 | lead off by 0.76, explains 70.0% 70.1% | same choice 92.5%, costs 0.22 0.22
+   27.8    10.1M       0% | 1.626 0.0072 | lead off by 0.74, explains 70.0% 70.1% | same choice 92.5%, costs 0.22 0.22
+   30.0    11.0M       0% | 1.542 0.0070 | lead off by 0.73, explains 70.0% 70.1% | same choice 92.6%, costs 0.22 0.22
+2026-12-30 00:17 done
+== against small-tiles, one look, 00:17
+-- original, base game
+nets\small-maps-start\final.pt against nets/small-tiles/final.pt, choosing from its own 1: 1800 games
+  wins 49.0% ±0.8, 130.0 to 130.0, area 11.1 to 11.1 (50% is even)
+-- original, tiles and landscapes
+nets\small-maps-start\final.pt against nets/small-tiles/final.pt, choosing from its own 1: 1800 games
+  wins 51.0% ±0.9, 131.0 to 130.9, area 11.7 to 11.7 (50% is even)
+-- fire-ice-1, tiles and landscapes
+nets\small-maps-start\final.pt against nets/small-tiles/final.pt, choosing from its own 1: 600 games
+  wins 60.2% ±2.0, 126.9 to 122.6, area 11.4 to 10.5 (50% is even)
+-- fire-ice-2, tiles and landscapes
+nets\small-maps-start\final.pt against nets/small-tiles/final.pt, choosing from its own 1: 600 games
+  wins 49.6% ±1.6, 129.7 to 129.7, area 11.3 to 11.5 (50% is even)
+-- loon-lakes, tiles and landscapes
+nets\small-maps-start\final.pt against nets/small-tiles/final.pt, choosing from its own 1: 600 games
+  wins 58.6% ±1.9, 125.8 to 122.4, area 11.6 to 10.6 (50% is even)
+-- fjords, tiles and landscapes
+nets\small-maps-start\final.pt against nets/small-tiles/final.pt, choosing from its own 1: 600 games
+  wins 60.4% ±1.8, 128.5 to 123.4, area 11.7 to 11.1 (50% is even)

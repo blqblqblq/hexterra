@@ -8,6 +8,11 @@ Read next: `TODO.md` (what is planned; keep it up to date), `README.md` (how to
 use everything), and the log of the latest run in `nets/`. This file holds what
 those don't: update it when a fact here changes, and keep it short.
 
+The map of the code, formats, programs and scripts is in `CODE.md`, loaded here so
+that they need not be looked up again (the user, 29 Dec). Keep it up to date too:
+
+@CODE.md
+
 ## Working with the user
 - On GitHub, public: github.com/blqblqblq/hexterra. Never commit or push
   unasked, and keep personal details (names, email, home folders) out of it.
@@ -28,11 +33,19 @@ those don't: update it when a fact here changes, and keep it short.
 | the teacher (run 3, stopped early) | `nets/run3/stopped.net` | 53.3% ±0.6 against hour 8 |
 | first big network | `nets/big1/final.pt` | 61.7% ±1.0 against hour 8, 59.0% ±1.0 against the teacher |
 | second big network | `nets/big2/final.pt` | 76.8% ±0.9 against hour 8, 63.1% ±0.9 against the first big network |
-| third big network, the best so far | `nets/big3/final.pt` | 75.6% ±1.1 against hour 8. Against big2: 54.3% ±0.9 with its own shortlist of 4, 51.2% ±1.0 on the one look alone, 50.1% ±0.9 with the small network's shortlist |
+| third big network | `nets/big3/final.pt` | 75.6% ±1.1 against hour 8. Against big2: 54.3% ±0.9 with its own shortlist of 4, 51.2% ±1.0 on the one look alone, 50.1% ±0.9 with the small network's shortlist |
 | big3-openings, an hour from big3 for the stronghold in round 1 | `nets/big3-openings/final.pt` | 48.4% ±0.9 against big3, 48.6% ±1.2 against big2, both with its own 4. Knows the Swarmlings stronghold, but plays a bit weaker |
+| big4 (28 Dec) | `nets/big4/final.pt` | Against big3: 51.3% ±0.8 with its own 4, 51.7% ±0.9 on one look. Learned its games by heart |
+| small1, a small transformer that copied big4 | `nets/small1/final.pt` | On one look 78.0% ±0.9 against hour 8, 51.2% ±0.8 against big4 |
+| big5 (29 Dec), from big4 on small1's 4.66M games | `nets/big5/final.pt` | Against big4: 59.9% ±1.0 with its own 4, 53.5% ±0.9 on one look |
+| small2, from small1, copied big5's one look | `nets/small2/final.pt` | On one look 52.4% ±0.9 against small1, 50.7% ±0.9 against big5 |
+| **small2-full**, from small1, copied how big5 judges the positions after a move; the best on one look | `nets/small2-full/final.pt` | On one look 84.4% ±0.8 against hour 8, 58.9% ±0.9 against big5, 57.2% ±0.9 against small2. With its own 4 even with big5: 48.9% ±0.9 |
+| **small-tiles** (29 Dec), 2 hours from small2-full on its own games; the only one that knows the extra tiles and landscapes | `nets/small-tiles/final.pt` | On one look against small2-full: base game 50.3% ±0.9, clockwise 51.1% ±0.9, extra tiles 72.5% ±1.0, landscapes 56.1% ±1.0, both 77.4% ±1.0 |
 
+- `nets/small-tiles-first` is a run stopped after 33 minutes: it forgot the base game (44.4%).
 - **Small networks** (`.net`, `src/ai/net.rs`): 467k weights, run on the
-  processor, trained with `ai train`.
+  processor, trained with `ai train`. Not the same as small1 and small2: those are
+  transformers like the big ones, with 1.2M weights.
 - **Big networks** (`.pt`, `big/model.py`): transformer, 7M weights, runs on the
   graphics card. A token per land hex, per player and one shared. Predicts for
   all four players the points still to come and who wins; since big2 also area
@@ -60,14 +73,12 @@ the card always gets plain positions. At every match in between (`--every`,
 80 minutes) the network is also kept as `nets/big4/at-080.pt` and so on, to pick
 the best of the night from.
 
-**Next: big4**, `sh big/run4.sh` (8 hours from big3, `HOURS=6` for another
-length; log `nets/big4.log`; pause with `nets/big4/pause`). Waits for the user's go.
-Until then `big/play.py` makes a stock of big3's own games in
-`D:/hexterra/positions/big3/for-training-big4` (log `nets/big4-stock.log`; ends when a file
-`stop` appears there). Stop it before the training. The training fills its memory
-with a few positions of every game in the stock, and all night takes as many new
-positions from it as from its own new games (`Pool.spread`).
-It learns only from the big network's games (`--solo-mix 1`), with a brake: every
+**Big4** (27 Dec, `sh big/run4.sh`, 8 hours from big3, log `nets/big4.log`) had a stock
+of big3's own games. The training fills its memory with a few positions of every
+game in the stock, and all night takes as many new positions from it as from its
+own new games (`Pool.spread`). **Big5** (`sh big/run-big5.sh`) learned from small1's
+games alone: by heart only +7%, against +85% for big4.
+Big4 learned only from the big network's games (`--solo-mix 1`), with a brake: every
 5 minutes the log compares the error E (squared, in points: own and others') on
 games it learns and on games kept apart, 1 in 50.
 - by heart = E(apart) / E(learned), divided by the same for big3, minus 1. Dividing
@@ -114,6 +125,37 @@ player is 0, 1 (passed, old games), or 2 to 5 (passed first to fourth); only
 networks trained with `--order` see the difference. Saved games of the board
 without `passOrder` open with the old order.
 
+## Extra tiles (29 Dec 2026)
+`Config::extra`, `--extra-tiles` or the box for a new game on the board: three
+town tiles, a bonus card and a round tile from the small expansions, as on
+Snellman's site. Off by default, but since 30 Dec on in the board program, like the
+landscapes (the user). `features.rs` counts only the base game's tiles
+(`BASE_BONUS`, `BASE_TOWNS`): keep it that way for the old networks. The new inputs
+for them come after all others (`write_news` in `src/ai/big.rs`), only for networks
+with `news`: small-tiles is the first (`sh big/run-small-tiles.sh`).
+The special landscapes (`Config::landscapes`, `--landscapes`, same day) are
+separate and also off. Networks without `news` see one as a dwelling; the
+Mermaids' one, on a river, not at all. Snellman's site has no games with them.
+
+## Other maps (29 Dec 2026)
+A `State` and its players carry the number of their map in `MAPS`
+(`src/board.rs`): original, both sides of Fire & Ice, Loon Lakes and Fjords,
+copied from terra.snellman.net. `--map NAME`, or the list for a new game on the
+board. Use `s.map().land` and so on; there is no constant for it any more. Maps
+that start with a row of 12 leave out row 0 of the grid, so "not river" is not
+the same as land.
+- All training is on the original map; its games and inputs did not change.
+- The big network knows its map by heart in `place` and `near`. For another one
+  `BigNet.moved` in `big/model.py` averages the first and works out the second
+  from how hexes lie towards each other: no training. `serve.py` does it when a
+  board asks about a new map. With the same land and river nothing changes.
+- big5 against run 3 on one look, 150 games each: original 78.7% ±3.4 (moved in
+  the same way 62.3% ±4.6: what knowing the map is worth), Fire & Ice side 1
+  95.8% ±1.5, side 2 88.3% ±2.5, Loon Lakes 93.7% ±2.0, Fjords 97.0% ±1.4. That is
+  not because big5 is better there: run 3 falls from 118 to 93-97 points.
+- Its expected points are rough there: it explains some 20% of the differences
+  in lead, against 50% on the original map.
+
 ## What we learned
 - **Variety beats everything.** big1 learned its recent games by heart: error 8.6
   on games just seen, 23.7 on unseen ones. Using 1 in 15 to 27 positions per
@@ -136,8 +178,9 @@ without `passOrder` open with the old order.
 ## Pitfalls
 - Build into a short path, or linking fails:
   `CARGO_TARGET_DIR="$LOCALAPPDATA/Temp/hexterra" cargo build --release`
-- `big/big.exe` is a copy of the built `big` program and must match the format in
-  `src/ai/big.rs`. Never replace it during training. Boards need it too.
+- `big/*.exe` are copies of the built `big` program, some with an older format: see
+  `CODE.md`. Never replace one during training. Only boards from before 30 Dec need
+  `big/big.exe`.
 - The format changed for big2 (679 input bytes, was 671). The network big1 still
   works, but `D:/hexterra/positions/teacher-run3/for-training-big1` (32 GB, old format) is of no use for
   the new training program.
@@ -145,6 +188,8 @@ without `passOrder` open with the old order.
   becomes many times slower. Close boards with a big network before training.
 - The network must not be asked about finished games; `Big::further` answers 0.
 - Use `127.0.0.1` in scripts, not `localhost` (slow). The browser needs either.
+- The test `solo_games_are_saved` has a clock in it and sometimes fails when the
+  PC is busy, also before the maps. Run it again.
 - Python for the big network: `big/.venv/Scripts/python.exe`, run from this folder.
 - Format Rust with `rustfmt --edition 2021 --config-path . FILES`.
 - Matches of 360 games have an error of about ±2; do not read much into less

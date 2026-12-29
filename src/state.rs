@@ -15,6 +15,21 @@ pub const USED_STRONGHOLD: u8 = 1;
 pub const USED_BONUS: u8 = 2;
 pub const USED_FAVOR: u8 = 4;
 
+/// Tiles from the small expansions, mixed in with the others. Off in the base
+/// game; most competitive games online use all of them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Extra {
+    /// The last three town tiles.
+    pub towns: bool,
+    /// The bonus card that scores shipping.
+    pub card: bool,
+    /// The round tile that scores temples.
+    pub round: bool,
+}
+impl Extra {
+    pub const ALL: Extra = Extra { towns: true, card: true, round: true };
+}
+
 #[derive(Clone, Debug)]
 pub struct Config {
     pub players: usize,
@@ -27,11 +42,25 @@ pub struct Config {
     /// player's turn. Allowed by the rules; turning it off saves one decision
     /// per turn, which is useful in simulations.
     pub convert_after_action: bool,
+    pub extra: Extra,
+    /// Every faction can place its special landscape once: a small expansion
+    /// with rules that players made and the publisher printed.
+    pub landscapes: bool,
+    /// The number of the map, for `map_of`.
+    pub map: u32,
 }
 
 impl Config {
     pub fn new(players: usize) -> Self {
-        Config { players, factions: vec![], pass_order: true, convert_after_action: true }
+        Config {
+            players,
+            factions: vec![],
+            pass_order: true,
+            convert_after_action: true,
+            extra: Extra::default(),
+            landscapes: false,
+            map: BASE_MAP,
+        }
     }
 }
 
@@ -54,6 +83,8 @@ pub enum Pending {
     Leech {
         player: u8,
         amount: u8,
+        /// Nomads may take a coin instead, next to their Trading Camp.
+        coin: bool,
     },
     /// Resolved automatically once all opponents answered.
     CultistReward {
@@ -72,6 +103,30 @@ pub enum Pending {
         player: u8,
     },
     Town {
+        player: u8,
+    },
+    /// Another tile for a town that grew: Swarmlings' Breeding Ground.
+    Growth {
+        player: u8,
+    },
+    /// Witches' Raven's Blunder: points or cult steps for a new town.
+    TownReward {
+        player: u8,
+    },
+    /// Alchemists' Gloomy Workshop: which tracks can still be advanced
+    /// without a priest.
+    Workshop {
+        player: u8,
+        ship: bool,
+        dig: bool,
+    },
+    /// Chaos Magicians may place their Chaos Portal.
+    Portal {
+        player: u8,
+    },
+    /// Coins of the Fakirs' Flight School. They wait underneath the rest of
+    /// the action, so they cannot pay for it; resolved automatically.
+    FlightCoins {
         player: u8,
     },
     Spades {
@@ -108,6 +163,11 @@ impl Pending {
             | Keys { player, .. }
             | Favor { player }
             | Town { player }
+            | Growth { player }
+            | TownReward { player }
+            | Workshop { player, .. }
+            | Portal { player }
+            | FlightCoins { player }
             | Spades { player, .. }
             | MayBuild { player, .. }
             | Ordain { player } => player,
@@ -117,7 +177,8 @@ impl Pending {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Player {
-    /// Every structure; dwellings are those in none of the fields below.
+    /// Every structure, the special landscape included; dwellings are those in
+    /// none of the fields below.
     pub all: Mask,
     pub trading: Mask,
     pub temples: Mask,
@@ -136,15 +197,21 @@ pub struct Player {
     pub ship: u8,
     pub dig: u8,
     pub cults: [u8; 4],
-    /// Keys gained from towns (one per town).
+    /// Keys gained from towns: one each, or two with one of the extra tiles.
     pub keys: u8,
+    pub towns: u8,
+    /// Extra carpet range from town tiles; Fakirs only.
+    pub carpet: u8,
     pub stronghold: u8,
     pub sanctuary: u8,
+    /// Hex of the special landscape, or `NONE`. On a river for Mermaids.
+    pub landscape: u8,
     pub bonus: u8,
     pub bridges: [u8; MAX_BRIDGES],
     pub bridge_count: u8,
     pub passed: bool,
     pub used: u8,
+    pub(crate) on: On,
 }
 
 impl Player {
@@ -165,14 +232,24 @@ impl Player {
         dig: 0,
         cults: [0; 4],
         keys: 0,
+        towns: 0,
+        carpet: 0,
         stronghold: NONE,
         sanctuary: NONE,
+        landscape: NONE,
         bonus: NONE,
         bridges: [NONE; MAX_BRIDGES],
         bridge_count: 0,
         passed: false,
         used: 0,
+        on: On(&MAPS[BASE_MAP as usize]),
     };
+
+    /// The map this player is on.
+    #[inline(always)]
+    pub fn map(&self) -> &'static Map {
+        self.on.0
+    }
 
     #[inline(always)]
     pub fn def(&self) -> &'static FactionDef {
@@ -206,8 +283,25 @@ impl Player {
         m
     }
     #[inline(always)]
+    pub fn has_landscape(&self) -> bool {
+        self.landscape != NONE
+    }
+    #[inline(always)]
+    pub fn landscape_mask(&self) -> Mask {
+        if self.has_landscape() {
+            1 << self.landscape
+        } else {
+            0
+        }
+    }
+    #[inline(always)]
     pub fn dwellings(&self) -> Mask {
-        self.all & !(self.trading | self.temples | self.big_mask())
+        self.all & !(self.trading | self.temples | self.big_mask() | self.landscape_mask())
+    }
+    /// Dwellings for tiles that score them; the Darklings' Camp is one too.
+    #[inline(always)]
+    fn scoring_dwellings(&self) -> u32 {
+        self.dwellings().count_ones() + (self.is(DARKLINGS) && self.has_landscape()) as u32
     }
     /// Combined power value of the structures in `m`.
     #[inline(always)]
@@ -272,7 +366,7 @@ impl Player {
     pub(crate) fn skip_range(&self) -> u8 {
         match self.faction {
             DWARVES => 1,
-            FAKIRS => 1 + self.has_stronghold() as u8,
+            FAKIRS => 1 + self.has_stronghold() as u8 + self.carpet,
             _ => 0,
         }
     }
@@ -284,12 +378,45 @@ impl Player {
             _ => (0, 1),
         }
     }
+    /// Coins from every flight, once the Flight School is there.
+    #[inline(always)]
+    fn flight_coins(&self) -> u8 {
+        2 * (self.is(FAKIRS) && self.has_landscape()) as u8
+    }
+    /// What the Dwarves' Great Tunnel connects to: it skips two hexes, not one.
+    #[inline(always)]
+    fn great_tunnel(&self) -> Mask {
+        if self.is(DWARVES) && self.has_landscape() {
+            dilate(dilate(dilate(self.landscape_mask())))
+        } else {
+            0
+        }
+    }
+    /// Hexes the Halflings' Driller makes one spade cheaper.
+    #[inline(always)]
+    pub(crate) fn drilled(&self) -> Mask {
+        if self.is(HALFLINGS) && self.has_landscape() {
+            let m = self.landscape_mask();
+            dilate(m) | self.across_bridges(m)
+        } else {
+            0
+        }
+    }
+    /// Spades this player needs to turn `hex` from one colour into another.
+    #[inline(always)]
+    pub(crate) fn spades_for(&self, hex: u8, from: u8, to: u8) -> u8 {
+        if self.is(GIANTS) {
+            return 2;
+        }
+        let d = wheel_distance(from, to);
+        d - (d > 1 && self.drilled() >> hex & 1 == 1) as u8
+    }
     /// Hexes joined to `m` by this player's own bridges.
     #[inline(always)]
     fn across_bridges(&self, m: Mask) -> Mask {
         let mut out = 0;
         for &b in &self.bridges[..self.bridge_count as usize] {
-            let (u, v) = BRIDGES[b as usize];
+            let (u, v) = self.map().links()[b as usize];
             out |= (m >> u & 1) << v | (m >> v & 1) << u;
         }
         out
@@ -299,7 +426,7 @@ impl Player {
         self.bridges[..self.bridge_count as usize]
             .iter()
             .filter(|&&b| {
-                let (u, v) = BRIDGES[b as usize];
+                let (u, v) = self.map().links()[b as usize];
                 self.all >> u & self.all >> v & 1 == 1
             })
             .count() as u8
@@ -319,13 +446,14 @@ impl Player {
         let mut r = near | self.across_bridges(self.all);
         let ship = self.shipping();
         if ship > 0 {
-            let mut water = near & RIVER;
+            let river = self.map().river;
+            let mut water = near & river;
             for _ in 1..ship {
-                water |= dilate(water) & RIVER;
+                water |= dilate(water) & river;
             }
             r |= dilate(water);
         }
-        r & LAND
+        r & self.map().land
     }
     /// Land reachable only by tunnel or carpet.
     #[inline(always)]
@@ -334,7 +462,7 @@ impl Player {
         for _ in 0..=self.skip_range() {
             m |= dilate(m);
         }
-        m & LAND & !direct & !self.all
+        (m | self.great_tunnel()) & self.map().land & !direct & !self.all
     }
     /// Structures in the largest network under end-of-game connection rules.
     pub fn network_size(&self) -> u32 {
@@ -354,10 +482,17 @@ impl Player {
             for _ in 0..skip {
                 near |= dilate(near);
             }
+            let far = self.great_tunnel();
+            if net & self.landscape_mask() != 0 {
+                near |= far;
+            } else if net & far != 0 {
+                near |= self.landscape_mask();
+            }
         } else if self.ship > 0 {
-            let mut water = near & RIVER;
+            let river = self.map().river;
+            let mut water = near & river;
             for _ in 1..self.ship {
-                water |= dilate(water) & RIVER;
+                water |= dilate(water) & river;
             }
             near |= dilate(water);
         }
@@ -419,12 +554,20 @@ impl Player {
         i.coins += 3 * self.has_favor(FAVOR_COINS) as u8;
         i
     }
+    /// How many times the reward of a round tile comes to this player.
+    pub(crate) fn rewards(&self, tile: &ScoringTile) -> u8 {
+        match tile.per {
+            0 => self.priests_out,
+            per => self.cults[tile.cult] / per,
+        }
+    }
     pub(crate) fn pass_vp(&self) -> i16 {
         let tp = self.trading.count_ones();
         let mut vp = match self.bonus {
             BONUS_BIG => 4 * self.big_mask().count_ones(),
             BONUS_TRADING => 2 * tp,
-            BONUS_DWELLING => self.dwellings().count_ones(),
+            BONUS_DWELLING => self.scoring_dwellings(),
+            BONUS_SHIP_VP => 3 * self.ship as u32,
             _ => 0,
         };
         if self.has_favor(FAVOR_PASS_VP) {
@@ -485,6 +628,7 @@ impl std::error::Error for IllegalMove {}
 pub struct State {
     /// Current terrain, one mask per colour.
     pub land: [Mask; 7],
+    on: On,
     pub occupied: Mask,
     /// River hexes the Mermaids founded a town across.
     pub river_towns: Mask,
@@ -499,8 +643,16 @@ pub struct State {
     turn_done: bool,
     leech_yes: bool,
     leech_no: bool,
-    pass_order: bool,
+    pub(crate) pass_order: bool,
     convert_after: bool,
+    /// Whether tiles of the small expansions are in play.
+    pub extra: bool,
+    pub landscapes: bool,
+    /// A special landscape was placed in this turn: leftover spades of the
+    /// same action cannot start from it.
+    landed: bool,
+    /// One hex in a town for every town tile it has; Swarmlings only.
+    town_marks: [u8; 4],
     pub order: [u8; MAX_PLAYERS],
     passes: [u8; MAX_PLAYERS],
     pub(crate) n_passed: u8,
@@ -526,21 +678,26 @@ impl State {
     /// one faction per player, all of different colours.
     pub fn new(cfg: &Config, rng: &mut Rng) -> State {
         assert!((2..=MAX_PLAYERS).contains(&cfg.players), "2 to 5 players");
-        let mut tiles = [0, 1, 2, 3, 4, 5, 6, 7u8];
+        let Extra { towns, card, round } = cfg.extra;
+        let mut tiles: [u8; SCORING.len()] = std::array::from_fn(|k| k as u8);
+        let tiles = &mut tiles[..BASE_SCORING + round as usize];
         loop {
-            rng.shuffle(&mut tiles);
+            rng.shuffle(tiles);
             if tiles[4] != 0 && tiles[5] != 0 {
                 break;
             }
         }
-        let mut cards = [0, 1, 2, 3, 4, 5, 6, 7, 8u8];
-        rng.shuffle(&mut cards);
+        let mut cards: [u8; BONUS_COUNT] = std::array::from_fn(|k| k as u8);
+        let cards = &mut cards[..BASE_BONUS + card as usize];
+        rng.shuffle(cards);
 
+        let map = map_of(cfg.map);
         let mut s = State {
-            land: START_LAND,
+            land: map.start,
+            on: On(map),
             occupied: 0,
             river_towns: 0,
-            seats: [Player::EMPTY; MAX_PLAYERS],
+            seats: [Player { on: On(map), ..Player::EMPTY }; MAX_PLAYERS],
             n: cfg.players as u8,
             phase: Phase::Factions,
             round: 0,
@@ -552,6 +709,10 @@ impl State {
             leech_no: false,
             pass_order: cfg.pass_order,
             convert_after: cfg.convert_after_action,
+            extra: towns || card || round,
+            landscapes: cfg.landscapes,
+            landed: false,
+            town_marks: [NONE; 4],
             order: [0, 1, 2, 3, 4],
             passes: [0; MAX_PLAYERS],
             n_passed: 0,
@@ -561,7 +722,7 @@ impl State {
             bonus_free: cards[..cfg.players + 3].iter().fold(0, |m, &c| m | 1 << c),
             bonus_coins: [0; BONUS_COUNT],
             favors_left: FAVORS.each_ref().map(|f| f.2),
-            towns_left: [TOWN_COPIES; TOWN_COUNT],
+            towns_left: std::array::from_fn(|t| (t < BASE_TOWNS || towns) as u8 * TOWN_COPIES[t]),
             power_used: 0,
             cult_spaces: [[0; 2]; 4],
         };
@@ -575,6 +736,15 @@ impl State {
         s
     }
 
+    /// The map this game is played on, and its number for `map_of`.
+    #[inline(always)]
+    pub fn map(&self) -> &'static Map {
+        self.on.0
+    }
+    #[inline(always)]
+    pub fn map_number(&self) -> u32 {
+        self.on.0.number
+    }
     pub fn players(&self) -> &[Player] {
         &self.seats[..self.n as usize]
     }
@@ -627,8 +797,11 @@ impl State {
     fn bridges_taken(&self) -> u128 {
         let mut m = 0;
         for p in self.players() {
+            // Land bridges are nobody else's business.
             for &b in &p.bridges[..p.bridge_count as usize] {
-                m |= 1u128 << b;
+                if (b as usize) < self.map().bridges().len() {
+                    m |= 1u128 << b;
+                }
             }
         }
         m
@@ -676,13 +849,53 @@ impl State {
         let c = self.cluster(i, seed);
         if c & self.seats[i].towned != 0 {
             self.seats[i].towned |= c;
+            self.grow_town(i, c);
         } else if self.is_town(i, c) && self.towns_remain() {
             self.found_town(i, c);
+            self.grow_town(i, c);
         }
     }
     fn found_town(&mut self, i: usize, cluster: Mask) {
         self.seats[i].towned |= cluster;
+        self.mark_town(i, cluster);
         self.push(Pending::Town { player: i as u8 });
+    }
+    /// Remembers that this town has one more tile, so that towns that grow
+    /// together keep count of what they had.
+    fn mark_town(&mut self, i: usize, cluster: Mask) {
+        if !self.landscapes || !self.seats[i].is(SWARMLINGS) {
+            return;
+        }
+        let marks = self.town_marks;
+        let free = Bits(cluster).find(|h| !marks.contains(h));
+        // Four towns take 24 of the 29 power there is, so there is always room.
+        if let (Some(k), Some(h)) = (marks.iter().position(|&m| m == NONE), free) {
+            self.town_marks[k] = h;
+        }
+    }
+    /// A town with the Breeding Ground gets a tile at two, three and four times
+    /// the power of a town.
+    fn grow_town(&mut self, i: usize, cluster: Mask) {
+        let p = self.seats[i];
+        if !p.is(SWARMLINGS) || cluster & p.landscape_mask() == 0 {
+            return;
+        }
+        let here = |m: &&u8| **m != NONE && cluster >> **m & 1 == 1;
+        let have = self.town_marks.iter().filter(here).count() as u32;
+        let most = (p.power_value(cluster) / p.town_threshold()).min(4);
+        for _ in have..most {
+            self.mark_town(i, cluster);
+            self.push(Pending::Growth { player: i as u8 });
+        }
+    }
+    /// How many tiles the town with the Swarmlings' Breeding Ground has.
+    pub(crate) fn ground_tiles(&self, i: usize) -> u8 {
+        let p = &self.seats[i];
+        if !p.is(SWARMLINGS) || !p.has_landscape() {
+            return 0;
+        }
+        let cluster = self.cluster(i, p.landscape_mask());
+        self.town_marks.iter().filter(|&&m| m != NONE && cluster >> m & 1 == 1).count() as u8
     }
     /// The cluster Mermaids could turn into a town by skipping river hex `r`.
     fn river_cluster(&self, i: usize, r: u8) -> Option<Mask> {
@@ -699,7 +912,7 @@ impl State {
         if !p.is(MERMAIDS) || p.all.count_ones() < 3 || !self.towns_remain() {
             return 0;
         }
-        let near = dilate(p.all & !p.towned) & RIVER & !self.river_towns;
+        let near = dilate(p.all & !p.towned) & self.map().river & !self.river_towns & !p.all;
         Bits(near).filter(|&r| self.river_cluster(i, r).is_some()).fold(0, |m, r| m | 1 << r)
     }
 
@@ -721,6 +934,9 @@ impl State {
         let p = &mut self.seats[i];
         p.cults[track] = to;
         p.gain_power(power);
+        if to == 10 && from < 10 && p.is(AUREN) && p.has_landscape() {
+            p.vp += 4;
+        }
     }
 
     /// Scoring and special effects for `n` spades, `paid` of them bought.
@@ -738,13 +954,17 @@ impl State {
     }
 
     /// The player as far as the reach of spades in hand is concerned: without
-    /// the dwelling just built with them, and without the shipping card
-    /// outside the action phase.
+    /// what was just built with them, and without the shipping card outside the
+    /// action phase.
     #[inline(always)]
     fn digger(&self, i: usize, fresh: u8) -> Player {
         let mut p = self.seats[i];
         if fresh != NONE {
             p.all &= !(1 << fresh);
+        }
+        if self.landed {
+            p.all &= !p.landscape_mask();
+            p.landscape = NONE;
         }
         if self.phase == Phase::CultSpades {
             p.bonus = NONE;
@@ -759,10 +979,26 @@ impl State {
         let reach = p.reach();
         if tunnel != NONE {
             (reach | 1 << tunnel, 0)
-        } else if extra && p.skip_range() > 0 {
+        } else if (extra || self.tunnels_free(i)) && p.skip_range() > 0 {
             (reach, p.skip_reach(reach))
         } else {
             (reach, 0)
+        }
+    }
+
+    /// The Great Tunnel lets Dwarves tunnel with spades from cults, for free.
+    #[inline(always)]
+    fn tunnels_free(&self, i: usize) -> bool {
+        let p = &self.seats[i];
+        self.phase == Phase::CultSpades && p.is(DWARVES) && p.has_landscape()
+    }
+    /// (workers, priests) for one tunnel or carpet flight at this moment.
+    #[inline(always)]
+    fn skip_cost(&self, i: usize) -> (u8, u8) {
+        if self.tunnels_free(i) {
+            (0, 0)
+        } else {
+            self.seats[i].skip_cost()
         }
     }
 
@@ -772,11 +1008,16 @@ impl State {
         let pays = self.seats[i].skip_range() > 0
             && self.spade_reach(i, true, fresh, tunnel).0 >> h & 1 == 0;
         if pays {
+            let (w, pr) = self.skip_cost(i);
+            // The free tunnel with spades from cults gives no points.
+            let vp = if self.tunnels_free(i) { 0 } else { 4 };
             let p = &mut self.seats[i];
-            let (w, pr) = p.skip_cost();
             p.workers -= w;
             p.priests -= pr;
-            p.vp += 4;
+            p.vp += vp;
+            if p.flight_coins() > 0 {
+                self.push(Pending::FlightCoins { player: i as u8 });
+            }
         }
         pays
     }
@@ -787,9 +1028,10 @@ impl State {
         let tile = self.tile();
         let p = &mut self.seats[i];
         let vp = match kind {
-            DWELLING => tile.dwelling + 2 * p.has_favor(FAVOR_DWELLING_VP) as u8,
+            LANDSCAPE if !p.is(DARKLINGS) => 0,
+            DWELLING | LANDSCAPE => tile.dwelling + 2 * p.has_favor(FAVOR_DWELLING_VP) as u8,
             TRADING => tile.trading + 3 * p.has_favor(FAVOR_TRADING_VP) as u8,
-            TEMPLE => 0,
+            TEMPLE => tile.temple,
             _ => tile.big,
         };
         p.vp += vp as i16;
@@ -806,9 +1048,11 @@ impl State {
             // Reversed, so the next player in turn order decides first.
             for k in (1..n).rev() {
                 let q = self.order[if at + k >= n { at + k - n } else { at + k }] as usize;
-                let amount = self.seats[q].power_value(near) as u8;
+                let p = &self.seats[q];
+                let amount = p.power_value(near) as u8;
                 if amount > 0 {
-                    self.push(Pending::Leech { player: q as u8, amount });
+                    let coin = p.is(NOMADS) && near & p.landscape_mask() != 0;
+                    self.push(Pending::Leech { player: q as u8, amount, coin });
                 }
             }
         }
@@ -831,6 +1075,71 @@ impl State {
         self.structure_changed(i, h, DWELLING);
     }
 
+    /// Whether this player can place the special landscape in this turn, as far
+    /// as buildings go. What must be there first has to be there now: a temple
+    /// that became a sanctuary no longer counts.
+    #[inline(always)]
+    pub(crate) fn landscape_open(&self, i: usize) -> bool {
+        let p = &self.seats[i];
+        self.landscapes
+            && !p.has_landscape()
+            && self.phase == Phase::Actions
+            && match p.faction {
+                ALCHEMISTS | DARKLINGS | HALFLINGS => p.has_stronghold(),
+                SWARMLINGS => p.has_sanctuary(),
+                NOMADS => p.trading != 0,
+                GIANTS => p.temples != 0,
+                WITCHES => p.temples.count_ones() >= 2,
+                // Only when they build their stronghold.
+                CHAOS_MAGICIANS => false,
+                _ => true,
+            }
+    }
+    /// River hexes for the Mermaids' Coral Reef.
+    #[inline(always)]
+    fn reef_sites(&self, i: usize, fresh: u8) -> Mask {
+        if self.seats[i].is(MERMAIDS) && self.landscape_open(i) {
+            dilate(self.digger(i, fresh).all) & self.map().river & !self.occupied
+        } else {
+            0
+        }
+    }
+    /// Spades for the special landscape on this hex.
+    fn landscape_spades(&self, i: usize, h: u8) -> u8 {
+        if self.map().river >> h & 1 == 1 {
+            return 1;
+        }
+        let p = &self.seats[i];
+        p.spades_for(h, self.color_of(h), p.def().color)
+    }
+    /// Places the special landscape with spades, up to `free` of them in hand.
+    fn dig_landscape(&mut self, i: usize, h: u8, free: u8) {
+        let need = self.landscape_spades(i, h);
+        let bought = need.saturating_sub(free);
+        self.buy_spades(i, bought);
+        if self.map().land >> h & 1 == 1 {
+            self.recolor(h, self.seats[i].def().color);
+        }
+        self.score_spades(i, need, bought);
+        self.landed = true;
+        self.add_landscape(i, h);
+    }
+    fn add_landscape(&mut self, i: usize, h: u8) {
+        let p = &mut self.seats[i];
+        p.landscape = h;
+        p.all |= 1 << h;
+        self.occupied |= 1 << h;
+        match p.faction {
+            GIANTS if p.dig < p.def().max_dig => {
+                p.dig += 1;
+                p.vp += 6;
+            }
+            ALCHEMISTS => self.push(Pending::Workshop { player: i as u8, ship: true, dig: true }),
+            _ => {}
+        }
+        self.structure_changed(i, h, LANDSCAPE);
+    }
+
     fn upgrade(&mut self, i: usize, h: u8, to: u8) {
         let bit = 1 << h;
         let p = &mut self.seats[i];
@@ -849,6 +1158,9 @@ impl State {
                     MERMAIDS => self.advance_shipping(i),
                     DARKLINGS => self.push(Pending::Ordain { player: i as u8 }),
                     AUREN => self.push(Pending::Favor { player: i as u8 }),
+                    CHAOS_MAGICIANS if self.landscapes => {
+                        self.push(Pending::Portal { player: i as u8 });
+                    }
                     HALFLINGS => self.push(Pending::Spades {
                         player: i as u8,
                         count: 3,
@@ -878,10 +1190,10 @@ impl State {
     }
 
     fn add_bridge(&mut self, i: usize, b: u8) {
+        let (u, v) = self.map().links()[b as usize];
         let p = &mut self.seats[i];
         p.bridges[p.bridge_count as usize] = b;
         p.bridge_count += 1;
-        let (u, v) = BRIDGES[b as usize];
         // Only a bridge between two own structures can join clusters.
         if p.all >> u & p.all >> v & 1 == 1 {
             self.check_town(i, 1 << u);
@@ -912,21 +1224,33 @@ impl State {
             }
             price
         };
+        let spades = |need: u8, price: &mut Price| {
+            let bought = need.saturating_sub(free);
+            if p.is(DARKLINGS) {
+                price.priests += bought;
+            } else {
+                price.workers += bought * (3 - p.dig);
+            }
+        };
+        let priest = !matches!(self.pending(), Some(Pending::Workshop { .. })) as u8;
         match m {
             Move::Build(h) => skip(h, of(d.cost[0])),
             Move::Transform { hex, color, build } => {
                 let mut price = of(if build { d.cost[0] } else { (0, 0) });
-                let need = if p.is(GIANTS) { 2 } else { wheel_distance(self.color_of(hex), color) };
-                let bought = need.saturating_sub(free);
-                if p.is(DARKLINGS) {
-                    price.priests += bought;
-                } else {
-                    price.workers += bought * (3 - p.dig);
-                }
+                spades(p.spades_for(hex, self.color_of(hex), color), &mut price);
                 skip(hex, price)
             }
-            Move::AdvanceShipping => Price { priests: 1, ..of((0, 4)) },
-            Move::AdvanceDigging => Price { priests: 1, ..of((2, d.dig_coins)) },
+            Move::Landscape(_) if matches!(self.pending(), Some(Pending::Portal { .. })) => none,
+            Move::Landscape(h) => {
+                let mut price = none;
+                spades(self.landscape_spades(self.to_move(), h), &mut price);
+                if self.map().land >> h & 1 == 1 {
+                    price = skip(h, price);
+                }
+                price
+            }
+            Move::AdvanceShipping => Price { priests: priest, ..of((0, 4)) },
+            Move::AdvanceDigging => Price { priests: priest, ..of((2, d.dig_coins)) },
             Move::Upgrade { hex, to } => {
                 let (w, c) = d.cost[to as usize];
                 let alone = to == TRADING && self.neighbours(hex) & self.occupied & !p.all == 0;
@@ -1016,9 +1340,14 @@ impl State {
 
     fn gen_pending(&self, pending: Pending, out: &mut MoveList) {
         match pending {
-            Pending::Leech { .. } => {
-                out.push(Move::Leech(true));
+            Pending::Leech { player, amount, coin } => {
+                if !coin || self.leech_gain(player as usize, amount) > 0 {
+                    out.push(Move::Leech(true));
+                }
                 out.push(Move::Leech(false));
+                if coin {
+                    out.push(Move::LeechCoin);
+                }
             }
             Pending::CultistReward { .. } => unreachable!("resolved by settle"),
             Pending::CultStep { .. } => (0..4).for_each(|c| out.push(Move::CultStep(c))),
@@ -1029,7 +1358,28 @@ impl State {
                 Bits(self.favors_open(player as usize) as Mask)
                     .for_each(|f| out.push(Move::TakeFavor(f)));
             }
-            Pending::Town { .. } => {
+            Pending::TownReward { .. } => {
+                out.push(Move::TownPoints);
+                (0..4).for_each(|c| out.push(Move::TownCult(c)));
+            }
+            Pending::Portal { player } => {
+                let home = self.land[self.seats[player as usize].def().color as usize];
+                Bits(home & !self.occupied).for_each(|h| out.push(Move::Landscape(h)));
+                out.push(Move::Stop);
+            }
+            Pending::Workshop { player, ship, dig } => {
+                let i = player as usize;
+                let p = &self.seats[i];
+                if ship && p.ship < p.def().max_ship && p.coins >= 4 {
+                    out.push(Move::AdvanceShipping);
+                }
+                if dig && p.dig < p.def().max_dig && p.can_pay((2, p.def().dig_coins)) {
+                    out.push(Move::AdvanceDigging);
+                }
+                out.push(Move::Stop);
+                self.gen_free(i, out);
+            }
+            Pending::Town { .. } | Pending::Growth { .. } => {
                 for (t, &left) in self.towns_left.iter().enumerate() {
                     if left > 0 {
                         out.push(Move::TakeTown(t as u8));
@@ -1040,6 +1390,7 @@ impl State {
                 let i = player as usize;
                 let (reach, skip) = self.spade_reach(i, extra, fresh, tunnel);
                 self.gen_transforms(i, reach, skip, count, build, extra, home, out);
+                self.gen_reef(i, count, extra, fresh, out);
                 out.push(Move::Stop);
                 if self.phase == Phase::Actions {
                     self.gen_free(i, out);
@@ -1058,6 +1409,7 @@ impl State {
                 let room = MAX_PRIESTS - p.priests - p.priests_out;
                 (0..=3.min(p.workers).min(room)).for_each(|k| out.push(Move::Ordain(k)));
             }
+            Pending::FlightCoins { .. } => unreachable!("resolved in settle"),
         }
     }
 
@@ -1067,6 +1419,15 @@ impl State {
             m |= ((left > 0) as u16) << f;
         }
         m & !self.seats[i].favors
+    }
+
+    /// The Mermaids' Coral Reef, for one spade.
+    #[inline(always)]
+    fn gen_reef(&self, i: usize, free: u8, extra: bool, fresh: u8, out: &mut MoveList) {
+        let p = &self.seats[i];
+        if free > 0 || extra && p.workers >= 3 - p.dig {
+            Bits(self.reef_sites(i, fresh)).for_each(|h| out.push(Move::Landscape(h)));
+        }
     }
 
     /// Terraforming options with `free` spades in hand; `extra` allows buying
@@ -1091,8 +1452,10 @@ impl State {
         let (dw, dc) = def.cost[0];
         let darkling = p.is(DARKLINGS);
         let unit = 3 - p.dig;
+        let place = !p.is(MERMAIDS) && self.landscape_open(i);
 
-        let mut emit = |hexes: Mask, workers: u8, priests: u8| {
+        // `off`: a spade less from two on, next to the Halflings' Driller.
+        let mut emit = |hexes: Mask, workers: u8, priests: u8, coins: u16, off: u8| {
             let hexes = hexes & !self.occupied;
             if hexes == 0 {
                 return;
@@ -1115,26 +1478,34 @@ impl State {
                         continue;
                     }
                     let need = if p.is(GIANTS) { 2 } else { wheel_distance(from, color) };
+                    let need = if need > 1 { need - off } else { need };
                     let bought = need.saturating_sub(free);
                     if bought > max_extra {
                         continue;
                     }
                     let left = if darkling { workers } else { workers - bought * unit };
-                    let with_build = build && color == home && left >= dw && p.coins >= dc as u16;
+                    let with_build = build && color == home && left >= dw && coins >= dc as u16;
                     for hex in Bits(here) {
                         out.push(Move::Transform { hex, color, build: false });
                         if with_build {
                             out.push(Move::Transform { hex, color, build: true });
                         }
+                        if place && color == home {
+                            out.push(Move::Landscape(hex));
+                        }
                     }
                 }
             }
         };
-        emit(reach, p.workers, p.priests);
+        let drilled = p.drilled();
+        if drilled != 0 {
+            emit(reach & drilled, p.workers, p.priests, p.coins, 1);
+        }
+        emit(reach & !drilled, p.workers, p.priests, p.coins, 0);
         if skip != 0 {
-            let (w, pr) = p.skip_cost();
+            let (w, pr) = self.skip_cost(i);
             if p.workers >= w && p.priests >= pr {
-                emit(skip, p.workers - w, p.priests - pr);
+                emit(skip, p.workers - w, p.priests - pr, p.coins, 0);
             }
         }
     }
@@ -1153,8 +1524,9 @@ impl State {
             return false;
         }
         let (reach, skip) = self.spade_reach(i, extra, fresh, tunnel);
-        let (w, pr) = p.skip_cost();
+        let (w, pr) = self.skip_cost(i);
         reach & !self.occupied != 0
+            || self.reef_sites(i, fresh) != 0
             || skip & !self.occupied != 0 && p.workers >= w && p.priests >= pr
     }
 
@@ -1176,12 +1548,15 @@ impl State {
         let skip = if p.skip_range() > 0 { p.skip_reach(reach) } else { 0 };
         if p.can_build_dwelling() {
             Bits(reach & home & open).for_each(|h| out.push(Move::Build(h)));
-            let (w, pr) = p.skip_cost();
-            if skip != 0 && p.workers >= w + def.cost[0].0 && p.priests >= pr {
+        }
+        if skip != 0 && p.dwellings().count_ones() < MAX_DWELLINGS {
+            let ((w, pr), (dw, dc)) = (p.skip_cost(), def.cost[0]);
+            if p.workers >= w + dw && p.priests >= pr && p.coins >= dc as u16 {
                 Bits(skip & home & open).for_each(|h| out.push(Move::Build(h)));
             }
         }
         self.gen_transforms(i, reach, skip, 0, true, true, false, out);
+        self.gen_reef(i, 0, true, NONE, out);
 
         // Tracks
         if p.priests >= 1 {
@@ -1235,13 +1610,29 @@ impl State {
         let engineer_bridge = p.is(ENGINEERS) && p.workers >= 2;
         if (power_bridge || engineer_bridge) && (p.bridge_count as usize) < MAX_BRIDGES {
             let taken = self.bridges_taken();
-            for (b, &(u, v)) in BRIDGES.iter().enumerate() {
+            for (b, &(u, v)) in self.map().bridges().iter().enumerate() {
                 if (p.all >> u | p.all >> v) & 1 == 1 && taken >> b & 1 == 0 {
                     if power_bridge {
                         out.push(Move::PowerBridge(b as u8));
                     }
                     if engineer_bridge {
                         out.push(Move::EngineerBridge(b as u8));
+                    }
+                }
+            }
+            if p.is(ENGINEERS) && p.has_landscape() {
+                let own = &p.bridges[..p.bridge_count as usize];
+                for (b, &(u, v)) in
+                    self.map().links().iter().enumerate().skip(self.map().bridges().len())
+                {
+                    let b = b as u8;
+                    if (u == p.landscape || v == p.landscape) && !own.contains(&b) {
+                        if power_bridge {
+                            out.push(Move::PowerBridge(b));
+                        }
+                        if engineer_bridge {
+                            out.push(Move::EngineerBridge(b));
+                        }
                     }
                 }
             }
@@ -1278,10 +1669,14 @@ impl State {
                 }
                 NOMADS => {
                     let build = p.can_build_dwelling();
-                    for hex in Bits(dilate(p.all) & LAND & open & !home) {
+                    let place = self.landscape_open(i);
+                    for hex in Bits(dilate(p.all) & self.map().land & open & !home) {
                         out.push(Move::Sandstorm { hex, build: false });
                         if build {
                             out.push(Move::Sandstorm { hex, build: true });
+                        }
+                        if place {
+                            out.push(Move::SandstormCamp(hex));
                         }
                     }
                 }
@@ -1392,6 +1787,7 @@ impl State {
                     bowls: [d.bowls[0], d.bowls[1], 0],
                     ship: d.ship,
                     cults: d.cults,
+                    on: self.on,
                     ..Player::EMPTY
                 };
                 self.cur += 1;
@@ -1456,6 +1852,12 @@ impl State {
             Move::Transform { hex, color, build } => {
                 self.pay_skip(i, hex, NONE, NONE);
                 self.transform(i, hex, color, build, 0, true);
+            }
+            Move::Landscape(h) => {
+                if self.map().land >> h & 1 == 1 {
+                    self.pay_skip(i, h, NONE, NONE);
+                }
+                self.dig_landscape(i, h, 0);
             }
             Move::AdvanceShipping => {
                 self.seats[i].priests -= 1;
@@ -1527,6 +1929,11 @@ impl State {
                     self.add_dwelling(i, hex, false);
                 }
             }
+            Move::SandstormCamp(h) => {
+                self.seats[i].used |= USED_STRONGHOLD;
+                self.recolor(h, self.seats[i].def().color);
+                self.add_landscape(i, h);
+            }
             Move::GiantSpades => {
                 self.seats[i].used |= USED_STRONGHOLD;
                 self.push_spades(me, 2);
@@ -1572,19 +1979,24 @@ impl State {
         self.land[color as usize] |= 1 << h;
     }
 
+    #[inline(always)]
+    fn buy_spades(&mut self, i: usize, n: u8) {
+        let p = &mut self.seats[i];
+        if p.is(DARKLINGS) {
+            p.priests -= n;
+        } else {
+            p.workers -= n * (3 - p.dig);
+        }
+    }
+
     /// Terraforms `h`, using up to `free` spades in hand and buying the rest.
     /// Returns how many of the free ones were used.
     fn transform(&mut self, i: usize, h: u8, color: u8, build: bool, free: u8, action: bool) -> u8 {
-        let p = &mut self.seats[i];
         let from = self.land.iter().position(|m| m >> h & 1 == 1).unwrap() as u8;
-        let need = if p.is(GIANTS) { 2 } else { wheel_distance(from, color) };
+        let need = self.seats[i].spades_for(h, from, color);
         let used = need.min(free);
         let bought = need - used;
-        if p.is(DARKLINGS) {
-            p.priests -= bought;
-        } else {
-            p.workers -= bought * (3 - p.dig);
-        }
+        self.buy_spades(i, bought);
         self.recolor(h, color);
         self.score_spades(i, need, bought);
         if build {
@@ -1601,16 +2013,36 @@ impl State {
 
     fn apply_pending(&mut self, i: usize, pending: Pending, m: Move) {
         match (pending, m) {
-            (Pending::Leech { amount, .. }, Move::Leech(yes)) => {
+            (Pending::Leech { amount, coin, .. }, Move::Leech(yes)) => {
                 if yes {
                     let g = self.leech_gain(i, amount);
                     let p = &mut self.seats[i];
                     p.gain_power(g);
                     p.vp -= g as i16 - 1;
                     self.leech_yes = true;
-                } else {
+                } else if !coin || self.leech_gain(i, amount) > 0 {
                     self.leech_no = true;
                 }
+            }
+            (Pending::Leech { amount, .. }, Move::LeechCoin) => {
+                // For the Cultists this is a refusal: nobody took their power.
+                self.leech_no |= self.leech_gain(i, amount) > 0;
+                self.seats[i].coins += 1;
+            }
+            (Pending::TownReward { .. }, Move::TownPoints) => self.seats[i].vp += 5,
+            (Pending::TownReward { .. }, Move::TownCult(c)) => self.advance_cult(i, c as usize, 3),
+            (Pending::Portal { .. }, Move::Landscape(h)) => self.add_landscape(i, h),
+            (Pending::Workshop { player, dig, .. }, Move::AdvanceShipping) => {
+                self.seats[i].coins -= 4;
+                self.advance_shipping(i);
+                self.push(Pending::Workshop { player, ship: false, dig });
+            }
+            (Pending::Workshop { player, ship, .. }, Move::AdvanceDigging) => {
+                let p = &mut self.seats[i];
+                p.pay((2, p.def().dig_coins));
+                p.dig += 1;
+                p.vp += 6;
+                self.push(Pending::Workshop { player, ship, dig: false });
             }
             (Pending::CultStep { .. }, Move::CultStep(c)) => self.advance_cult(i, c as usize, 1),
             (Pending::Keys { player, tracks, keys }, Move::CultStep(c)) => {
@@ -1626,27 +2058,30 @@ impl State {
                 let (cult, steps, _) = FAVORS[f as usize];
                 self.advance_cult(i, cult, steps);
                 if f == FAVOR_TOWN6 {
-                    // The lower threshold may complete existing groups.
+                    // The lower threshold may complete existing groups, or give
+                    // the Swarmlings' town another tile.
                     let mut left = self.seats[i].all & !self.seats[i].towned;
                     while left != 0 {
                         let seed = left.isolate_lowest_one();
                         left &= !self.cluster(i, seed);
                         self.check_town(i, seed);
                     }
+                    let ground = self.seats[i].landscape_mask() & self.seats[i].towned;
+                    if ground != 0 {
+                        self.check_town(i, ground);
+                    }
                 }
             }
-            (Pending::Town { .. }, Move::TakeTown(t)) => self.take_town(i, t),
+            (Pending::Town { .. } | Pending::Growth { .. }, Move::TakeTown(t)) => {
+                self.take_town(i, t)
+            }
             (
                 Pending::Spades { player, count, build, extra, fresh, tunnel, .. },
                 Move::Transform { hex, color, build: now },
             ) => {
                 // Remaining spades wait underneath whatever this triggers.
-                let need = if self.seats[i].is(GIANTS) {
-                    2
-                } else {
-                    wheel_distance(self.color_of(hex), color)
-                };
-                let paid = extra && self.pay_skip(i, hex, fresh, tunnel);
+                let need = self.seats[i].spades_for(hex, self.color_of(hex), color);
+                let paid = (extra || self.tunnels_free(i)) && self.pay_skip(i, hex, fresh, tunnel);
                 if count > need {
                     let (count, build) = (count - need, build && !now);
                     let fresh = if now { hex } else { fresh };
@@ -1663,6 +2098,20 @@ impl State {
                     }
                 }
             }
+            (
+                Pending::Spades { player, count, build, extra, fresh, tunnel, home },
+                Move::Landscape(h),
+            ) => {
+                let need = self.landscape_spades(i, h);
+                let on_land = self.map().land >> h & 1 == 1;
+                let paid = extra && on_land && self.pay_skip(i, h, fresh, tunnel);
+                if count > need {
+                    let count = count - need;
+                    let tunnel = if paid { h } else { tunnel };
+                    self.push(Pending::Spades { player, count, build, extra, fresh, tunnel, home });
+                }
+                self.dig_landscape(i, h, count);
+            }
             (Pending::MayBuild { hex, .. }, Move::Build(h)) if h == hex => {
                 if let Some(Pending::Spades { build, fresh, .. }) = self.top_mut() {
                     *build = false;
@@ -1670,7 +2119,13 @@ impl State {
                 }
                 self.add_dwelling(i, h, false);
             }
-            (Pending::Spades { .. } | Pending::MayBuild { .. }, Move::Stop) => {}
+            (
+                Pending::Spades { .. }
+                | Pending::MayBuild { .. }
+                | Pending::Workshop { .. }
+                | Pending::Portal { .. },
+                Move::Stop,
+            ) => {}
             (Pending::Ordain { .. }, Move::Ordain(k)) => {
                 self.seats[i].workers -= k;
                 self.seats[i].priests += k;
@@ -1683,29 +2138,41 @@ impl State {
         (self.depth > 0).then(|| &mut self.stack[self.depth as usize - 1])
     }
 
+    /// A tile for a town just founded, or for one that grew, which counts as a
+    /// new town in every way.
     fn take_town(&mut self, i: usize, t: u8) {
         self.towns_left[t as usize] -= 1;
         let vp = TOWN_VP[t as usize] + self.tile().town;
         let p = &mut self.seats[i];
         p.vp += vp as i16;
-        p.keys += 1;
+        p.keys += 1 + (t == TOWN_TWO_KEYS) as u8;
+        p.towns += 1;
         match p.faction {
+            WITCHES if p.has_landscape() => {
+                self.push(Pending::TownReward { player: i as u8 });
+            }
             WITCHES => p.vp += 5,
             SWARMLINGS => p.workers += 3,
             _ => {}
         }
         match t {
-            0 => p.coins += 6,
-            1 => p.gain_power(8),
-            2 => p.workers += 2,
-            4 => p.gain_priests(1),
-            _ => {
+            0 => self.seats[i].coins += 6,
+            1 => self.seats[i].gain_power(8),
+            2 => self.seats[i].workers += 2,
+            4 => self.seats[i].gain_priests(1),
+            TOWN_SHIP if self.seats[i].is(FAKIRS) => self.seats[i].carpet += 1,
+            TOWN_SHIP => self.advance_shipping(i),
+            TOWN_CULTS | TOWN_TWO_KEYS => {
+                let steps = 1 + (t == TOWN_TWO_KEYS) as u8;
                 let mut top = 0u8;
                 for c in 0..4 {
-                    if self.seats[i].cults[c] == 9 && !self.top_taken(c) {
+                    let at = self.seats[i].cults[c];
+                    if at < 10 && at + steps >= 10 && !self.top_taken(c) {
+                        // The last step needs a key, so it waits.
+                        self.advance_cult(i, c, 9 - at);
                         top |= 1 << c;
                     } else {
-                        self.advance_cult(i, c, 1);
+                        self.advance_cult(i, c, steps);
                     }
                 }
                 let keys = self.seats[i].free_keys();
@@ -1715,6 +2182,7 @@ impl State {
                     self.push(Pending::Keys { player: i as u8, tracks: top, keys });
                 }
             }
+            _ => {}
         }
     }
 
@@ -1754,7 +2222,7 @@ impl State {
             if let Some(top) = self.pending() {
                 let i = top.player() as usize;
                 let skip = match top {
-                    Pending::Leech { amount, .. } => self.leech_gain(i, amount) == 0,
+                    Pending::Leech { amount, coin, .. } => !coin && self.leech_gain(i, amount) == 0,
                     Pending::CultistReward { .. } => {
                         self.pop();
                         if self.leech_yes {
@@ -1764,8 +2232,20 @@ impl State {
                         }
                         continue;
                     }
+                    Pending::FlightCoins { .. } => {
+                        let p = &mut self.seats[i];
+                        p.coins += p.flight_coins() as u16;
+                        true
+                    }
                     Pending::Favor { .. } => self.favors_open(i) == 0,
-                    Pending::Town { .. } => !self.towns_remain(),
+                    Pending::Town { .. } | Pending::Growth { .. } => !self.towns_remain(),
+                    Pending::Workshop { ship, dig, .. } => {
+                        let (p, d) = (&self.seats[i], self.seats[i].def());
+                        !(ship && p.ship < d.max_ship || dig && p.dig < d.max_dig)
+                    }
+                    Pending::Portal { .. } => {
+                        self.land[self.seats[i].def().color as usize] & !self.occupied == 0
+                    }
                     Pending::Spades { count, extra, fresh, tunnel, .. } => {
                         !self.spades_usable(i, count, extra, fresh, tunnel)
                     }
@@ -1813,6 +2293,7 @@ impl State {
                 self.cur = seat;
                 self.actions_left = 1;
                 self.turn_done = false;
+                self.landed = false;
                 return;
             }
         }
@@ -1835,6 +2316,7 @@ impl State {
         self.cur = self.order[0];
         self.actions_left = 1;
         self.turn_done = false;
+        self.landed = false;
     }
 
     fn end_round(&mut self) {
@@ -1855,11 +2337,12 @@ impl State {
             }
         }
         self.phase = Phase::CultSpades;
+        self.landed = false;
         let tile = self.tile();
         for k in (0..n).rev() {
             let player = self.order[k];
             let p = &mut self.seats[player as usize];
-            let times = p.cults[tile.cult] / tile.per;
+            let times = p.rewards(tile);
             p.gain(&tile.reward, times);
             let count = times * tile.reward_spades;
             if count > 0 {
@@ -1896,7 +2379,7 @@ impl State {
         // Once spades from cults are being used, the rest was already paid.
         if self.round > 0 && self.phase == Phase::Actions {
             let tile = self.tile();
-            let times = p.cults[tile.cult] / tile.per;
+            let times = p.rewards(tile);
             let r = &tile.reward;
             next.cult = Income {
                 coins: r.coins * times,
@@ -1939,7 +2422,12 @@ impl State {
             out[i].network = network[i];
         }
         for c in 0..4 {
-            let points = rank(&|i| self.seats[i].cults[c] as u32, [8, 4, 2]);
+            // The Cultists' Cult Palace puts them half a step ahead.
+            let steps = |i: usize| {
+                let (p, at) = (&self.seats[i], self.seats[i].cults[c] as u32);
+                2 * at + (at > 0 && p.is(CULTISTS) && p.has_landscape()) as u32
+            };
+            let points = rank(&steps, [8, 4, 2]);
             for i in 0..n {
                 out[i].cults[c] = points[i];
             }

@@ -3,7 +3,7 @@ use hexterra::ai::big::*;
 use hexterra::ai::bot::*;
 use hexterra::ai::features::*;
 use hexterra::ai::net::*;
-use hexterra::ai::plan::plans;
+use hexterra::ai::plan::{is_about, plans};
 use hexterra::ai::search::*;
 use hexterra::ai::train::Play;
 use hexterra::board::*;
@@ -14,28 +14,32 @@ use std::sync::Arc;
 /// Every building, bridge and colour can be read back from the inputs.
 #[test]
 fn inputs_show_the_board() {
-    let land: Vec<u8> = Bits(LAND).collect();
-    let (mut x, mut list, mut bridges, mut towns) = (vec![0u8; INPUT], vec![], 0, 0);
+    let (mut list, mut bridges, mut towns) = (vec![], 0, 0);
     let (mut wider, mut ranks) = (0, 0);
     let mut f = Features::default();
     for seed in 0..40 {
         let mut rng = Rng::new(seed);
-        let mut s = State::new(&config(random_factions(&mut rng)), &mut rng);
+        let mut s = State::new(
+            &Config { map: (seed % 5) as u32, ..config(random_factions(&mut rng)) },
+            &mut rng,
+        );
+        let land: Vec<u8> = Bits(s.map().land).collect();
+        let (lands, mut x) = (land.len(), vec![0u8; input_on(s.map_number())]);
         let mut t = Thinker::default();
         while !s.is_over() {
             let seat = rng.below(4);
             encode(&s, seat, &mut x);
-            let dense = &x[3 * LANDS + 4..];
+            let dense = &x[3 * lands + 4..];
             for k in 0..4 {
                 let p = &s.players()[(seat + k) % 4];
-                assert_eq!(x[3 * LANDS + k], p.def().color);
+                assert_eq!(x[3 * lands + k], p.def().color);
                 let mine = |i: usize| x[i] >> 3 == k as u8;
                 let kinds = [0, p.dwellings(), p.trading, p.temples];
                 for (i, &h) in land.iter().enumerate() {
-                    let kind = x[LANDS + i] & 7;
+                    let kind = x[lands + i] & 7;
                     assert_eq!(mine(i), p.all >> h & 1 == 1);
                     if mine(i) {
-                        let town = x[LANDS + i] >> 3 & 1;
+                        let town = x[lands + i] >> 3 & 1;
                         assert_eq!(town as u128, p.towned >> h & 1);
                         towns += town as u32;
                         match kind {
@@ -48,12 +52,12 @@ fn inputs_show_the_board() {
                 }
                 let mut ends = 0;
                 for &b in &p.bridges[..p.bridge_count as usize] {
-                    let (u, v) = BRIDGES[b as usize];
+                    let (u, v) = s.map().links()[b as usize];
                     ends |= 1u128 << u | 1 << v;
                     bridges += 1;
                 }
                 for (i, &h) in land.iter().enumerate() {
-                    assert_eq!((x[LANDS + i] >> (4 + k) & 1) as u128, ends >> h & 1);
+                    assert_eq!((x[lands + i] >> (4 + k) & 1) as u128, ends >> h & 1);
                 }
                 assert_eq!(dense[k * PER_PLAYER + 14] as i16, p.vp.clamp(0, 255));
                 assert_eq!(dense[k * PER_PLAYER + 16], p.workers);
@@ -63,7 +67,7 @@ fn inputs_show_the_board() {
                 ranks |= 1 << rank;
                 // The largest area with one more building, by trying them all.
                 let near = (0..HEXES).filter(|&h| {
-                    x[2 * LANDS..3 * LANDS]
+                    x[2 * lands..3 * lands]
                         .iter()
                         .zip(&land)
                         .any(|(m, &l)| l as usize == h && m >> k & 1 == 1)
@@ -96,6 +100,66 @@ fn inputs_show_the_board() {
     assert_eq!(ranks & 0b111101, 0b111101);
 }
 
+/// The tiles of the small expansions, the special landscapes and the turn order
+/// can be read back too, and in a base game there is nothing to see of them.
+#[test]
+fn inputs_show_the_news() {
+    let mut rng = Rng::new(8);
+    let (mut t, mut seen) = (Thinker::default(), [0; 10]);
+    for seed in 0..80 {
+        let mut cfg = mixed(random_factions(&mut rng), &mut rng);
+        cfg.map = (seed % 5) as u32;
+        let plain = !cfg.extra.card && !cfg.landscapes && cfg.pass_order;
+        let mut s = State::new(&cfg, &mut rng);
+        let land: Vec<u8> = Bits(s.map().land).collect();
+        let mut x = vec![0u8; input_on(s.map_number())];
+        while !s.is_over() {
+            let seat = rng.below(4);
+            encode(&s, seat, &mut x);
+            let news = &x[x.len() - NEWS..];
+            assert!(!plain || news.iter().all(|&b| b == 0));
+            let mut shore = 0;
+            for k in 0..4 {
+                let (p, me) = (&s.players()[(seat + k) % 4], &news[5 * k..][..5]);
+                assert_eq!(me[..3], [(p.bonus == 9) as u8, p.carpet, p.has_landscape() as u8]);
+                assert!(me[3] == 0 || cfg.landscapes && !p.has_landscape());
+                assert!(me[4] == 0 || p.has_landscape() && p.towns >= me[4]);
+                (0..5).for_each(|j| seen[j] += (me[j] > 0) as u32);
+                if p.has_landscape() && s.map().river >> p.landscape & 1 == 1 {
+                    shore |= ADJ[p.landscape as usize] & s.map().land;
+                }
+                for (i, &h) in land.iter().enumerate().filter(|_| p.has_landscape()) {
+                    let here = x[i] & 64 != 0 && x[i] >> 3 & 7 == k as u8;
+                    assert_eq!(here, p.landscape == h);
+                }
+            }
+            for (i, &h) in land.iter().enumerate() {
+                assert_eq!(x[i] & 128 != 0, shore >> h & 1 == 1);
+                assert_eq!(s.land[(x[i] & 7) as usize] >> h & 1, 1);
+            }
+            seen[5] += (shore != 0) as u32;
+            let shared = &news[20..];
+            // The round tile for temples, by looking for it.
+            let round = s.round.max(1) as usize - 1;
+            let at = s.scoring.iter().position(|&t| t == 8).filter(|&r| r >= round);
+            let want =
+                at.map_or([0; 3], |r| [r == round, r == round + 1, r > round + 1].map(u8::from));
+            assert_eq!(shared[..3], want);
+            assert_eq!(shared[3], (s.bonus_free >> 9 & 1) as u8);
+            assert_eq!(
+                [shared[4], shared[5], shared[6], shared[7]],
+                [s.bonus_coins[9], s.towns_left[5], s.towns_left[6], s.towns_left[7]]
+            );
+            let flags = [cfg.extra.card, cfg.landscapes, !cfg.pass_order];
+            assert_eq!(shared[8..], flags.map(u8::from));
+            (0..4).for_each(|j| seen[6 + j] += (shared[[0, 3, 4, 10][j]] > 0) as u32);
+            s = t.choose(&Bot::Random, &s, &mut rng).after;
+        }
+    }
+    // The carpet and a second tile for the same town are rare with random play.
+    assert!(seen.iter().enumerate().all(|(j, &n)| n > 0 || j == 1 || j == 4), "{seen:?}");
+}
+
 #[test]
 fn games_give_records() {
     let mut rng = Rng::new(3);
@@ -103,7 +167,7 @@ fn games_give_records() {
     for search in [0, 30] {
         let play = Play { every: 20, ..Play::new(search) };
         let (mut out, mut t) = (vec![], Thinker::default());
-        let how = Practice { area: 0.0, keep: 1, openings: 0.0, again: 0.0 };
+        let how = Practice::default();
         let n = play_game(&net, &play, &how, &mut rng, &mut t, 1, &mut out);
         assert_eq!(out.len(), n * RECORD);
         let mut plain = 0;
@@ -169,7 +233,7 @@ fn openings_are_forced() {
     let net = Arc::new(Net::new(&mut rng));
     let mut t = Thinker::default();
     let mut early = |openings: f32| {
-        let how = Practice { area: 0.0, keep: 1, openings, again: 0.0 };
+        let how = Practice { openings, ..Practice::default() };
         let (mut games, mut real) = (0, 0);
         for _ in 0..60 {
             let mut out = vec![];
@@ -181,7 +245,7 @@ fn openings_are_forced() {
             real += out.chunks(RECORD).all(|x| {
                 let word =
                     |k: usize| i16::from_le_bytes([x[INPUT + 1 + 2 * k], x[INPUT + 2 + 2 * k]]);
-                let round = x[INPUT - 8 - 88..].iter().position(|&b| b == 1).unwrap();
+                let round = x[INPUT - NEWS - 8 - 88..].iter().position(|&b| b == 1).unwrap();
                 round > 3 || [word(0), word(1)] == [word(8), word(9)]
             }) as u32;
         }
@@ -219,13 +283,25 @@ fn contests_agree_with_the_arena() {
     let (helper, rival) = (net.clone(), Bot::Greedy);
     let duel = false;
     let (top, look) = (0, [0; 2]);
-    let o = Contest { helper, duel, top, look, rival, setups: 6, seed: 9, threads: 2, tables: 10 };
+    let o = Contest {
+        helper,
+        duel,
+        top,
+        look,
+        rival,
+        boards: false,
+        setups: 6,
+        seed: 9,
+        threads: 2,
+        tables: 10,
+    };
     let mut zeros = Zeros(0);
     let (a, areas) = contest(&o, &mut Zeros(0), &mut zeros).unwrap();
     assert!(areas.iter().all(|&x| x > 1.0 && x < 18.0));
     let b = compete(&Bot::Net(net, Default::default()), &Bot::Greedy, 6, 9, 2);
     // Making its own shortlist in one look changes nothing if all fit on it.
-    let (own, _) = contest(&Contest { look: [1000, 0], ..o }, &mut Zeros(0), &mut Zeros(0)).unwrap();
+    let (own, _) =
+        contest(&Contest { look: [1000, 0], ..o }, &mut Zeros(0), &mut Zeros(0)).unwrap();
     assert_eq!((a.wins, a.points), (own.wins, own.points));
     assert!(zeros.0 > 0);
     assert!((a.wins - b.wins).abs() < 1e-9 && (a.points[0] - b.points[0]).abs() < 1e-9);
@@ -243,7 +319,7 @@ fn groups_read_the_endgame_exactly() {
         count.fetch_add(size / 16, std::sync::atomic::Ordering::Relaxed);
         Ok(vec![0; size])
     });
-    let wide = Settings { width: 1000, temperature: 1e6, explore: 40.0, win: 0.0, area: 0.0 };
+    let wide = Settings { width: 1000, temperature: 1e6, explore: 40.0, ..Settings::default() };
     let (mut t, mut tried) = (Thinker::default(), 0);
     for seed in 0..40 {
         let mut rng = Rng::new(seed);
@@ -267,6 +343,131 @@ fn groups_read_the_endgame_exactly() {
     assert!(tried >= 5 && asked.load(std::sync::atomic::Ordering::Relaxed) > 0, "{tried}");
 }
 
+/// What was read before a move is kept after it, if it was about that move, and
+/// the options stay those of the position.
+#[test]
+fn memory_follows_the_game() {
+    let big = Big::new(Some(Arc::new(Net::new(&mut Rng::new(2)))), |_, size| Ok(vec![0; size]));
+    let set = Settings { width: 4, ..Settings::default() };
+    let (mut list, mut kept, mut lost, mut decisions) = (vec![], 0, 0, 0);
+    for seed in 0..3 {
+        let mut rng = Rng::new(seed);
+        let mut s = State::new(&config(random_factions(&mut rng)), &mut rng);
+        let mut m = Memory::new(&big, &s, set, false);
+        let mut person = false;
+        while !s.is_over() {
+            plans(&s, &mut list);
+            m.follow(&big, &s, person);
+            let before = m.size();
+            if before > 1 {
+                kept += 1;
+            } else {
+                lost += 1;
+            }
+            let until = std::cell::Cell::new(0);
+            m.read(&big, || until.replace(until.get() + 1) < 150);
+            assert!(m.size() >= before && m.size() <= before + 150);
+            let all = m.verdicts();
+            let mut seen: Vec<usize> = all.iter().map(|v| v.plan).collect();
+            seen.sort();
+            seen.dedup();
+            assert_eq!(seen.len(), all.len());
+            let most = if person { 16 } else { 2 * set.width };
+            assert_eq!(all.len(), list.len().min(most));
+            // A person may do many things, so each gets a share.
+            if person && m.size() > 100 {
+                assert!(all.iter().all(|v| v.exact || v.visits >= 2.0));
+            }
+            // Every line but the first look went through one of the options.
+            let lines: f32 = all.iter().map(|v| v.visits).sum();
+            assert_eq!(lines as usize, m.size() - 1 + all.len());
+            // Mostly the favourite, sometimes one that was hardly looked at.
+            let k = if rng.below(8) == 0 { rng.below(list.len()) } else { pick(&all).plan };
+            s = list[k].after;
+            person = !s.is_over() && s.to_move() == 1;
+            decisions += 1;
+        }
+    }
+    println!("{decisions} decisions, kept something {kept} times, nothing {lost}");
+    println!("{} bytes per state", std::mem::size_of::<State>());
+    assert!(kept > 4 * lost, "{kept} {lost}");
+}
+
+/// Advice from the memory starts with what was read, keeps what it reads, and
+/// also works halfway a decision.
+#[test]
+fn memory_gives_advice() {
+    let big = Big::new(Some(Arc::new(Net::new(&mut Rng::new(2)))), |_, size| Ok(vec![0; size]));
+    let set = Settings { width: 4, ..Settings::default() };
+    let stop = std::sync::atomic::AtomicBool::new(false);
+    let time = std::time::Duration::from_millis(60);
+    let (mut list, mut t, mut tried, mut halfway) = (vec![], Thinker::default(), 0, 0);
+    let mut rng = Rng::new(7);
+    let mut s = State::new(&config(random_factions(&mut rng)), &mut rng);
+    while !s.is_over() {
+        plans(&s, &mut list);
+        if list.len() > 20 && tried < 12 {
+            tried += 1;
+            let mut m = Memory::new(&big, &s, set, true);
+            let left = std::cell::Cell::new(3000);
+            m.read(&big, || left.replace(left.get() - 1) > 0);
+            let (before, mut first) = (m.size(), vec![]);
+            assert!(before > 1000);
+            let all = m.advise(&big, &s, &[], time, &stop, |a| {
+                if first.is_empty() {
+                    first = a.to_vec();
+                }
+            });
+            assert_eq!(all.len(), 16);
+            assert!(first.iter().map(|a| a.lines).sum::<f32>() >= before as f32 - 1.0);
+            assert!(all.iter().all(|a| list.iter().any(|p| p.after == a.plan.after)));
+            assert!(m.size() > before);
+            let lines: f32 = all.iter().map(|a| a.lines).sum();
+            assert_eq!(lines as usize, m.size() - 1);
+            // Any move can be asked about, also one the network never looks at.
+            let k = rng.below(list.len());
+            let asked = &list[k].moves()[..1];
+            let some = m.advise(&big, &s, asked, time, &stop, |_| ());
+            assert!(is_about(some[0].plan.moves(), asked), "{asked:?}");
+            assert!(some[0].exact || some[0].lines > 0.0);
+            let others = some.iter().filter(|a| !is_about(a.plan.moves(), asked)).count();
+            assert!((1..=3).contains(&others) && some.len() <= 9);
+            // Forgetting keeps what was found out, and reading can go on.
+            let (was, size) = (m.verdicts(), m.size());
+            m.make_room(size / 2, &[0, 1]);
+            assert!(m.size() < size);
+            for (a, b) in was.iter().zip(m.verdicts()) {
+                assert!(a.visits == b.visits && a.value == b.value);
+            }
+            let (left, size) = (std::cell::Cell::new(500), m.size());
+            m.read(&big, || left.replace(left.get() - 1) > 0);
+            assert!(m.size() > size);
+            let all = m.advise(&big, &s, &[], time, &stop, |_| ());
+            // The game goes on with all that was read about the best one.
+            let mut kept = Memory::new(&big, &s, set, true);
+            std::mem::swap(&mut kept, &mut m);
+            kept.follow(&big, &all[0].plan.after, false);
+            assert!(kept.size() > 1);
+
+            // After the first of several moves only what fits is compared.
+            let part = list.iter().find(|p| p.moves().len() > 1);
+            let Some(part) = part else { continue };
+            let mut then = s;
+            then.apply(part.moves()[0]);
+            if then.to_move() == s.to_move() {
+                let mut fits = vec![];
+                plans(&then, &mut fits);
+                let some = m.advise(&big, &then, &[], time, &stop, |_| ());
+                assert!(!some.is_empty());
+                assert!(some.iter().all(|a| fits.iter().any(|p| p.after == a.plan.after)));
+                halfway += 1;
+            }
+        }
+        s = t.choose(&Bot::Greedy, &s, &mut rng).after;
+    }
+    assert!(tried == 12 && halfway > 3, "{tried} {halfway}");
+}
+
 /// Answers come seen from the asking seat and are turned back.
 #[test]
 fn seats_are_turned_back() {
@@ -280,6 +481,42 @@ fn seats_are_turned_back() {
     let out = big.further(&[(&s, 0), (&end, 1), (&s, 3)]);
     assert_eq!(out, [[0.0, 1.0, 2.0, 3.0], [0.0; 4], [1.0, 2.0, 3.0, 0.0]]);
     assert_eq!(Mind::Big(&big).predict(&end, 2), [0.0; 3]);
+}
+
+/// The network hears once what another map looks like, before the first
+/// question about it, and every question says which map it is about.
+#[test]
+fn other_maps_are_announced() {
+    use std::sync::Mutex;
+    let heard = Arc::new(Mutex::new(vec![]));
+    let log = heard.clone();
+    let big = Big::new(None, move |question, size| {
+        let word = |at: usize| u32::from_le_bytes(question[at..at + 4].try_into().unwrap());
+        let (map, n) = (word(0) >> 26 & 15, (word(0) & 0x3ff_ffff) as usize);
+        log.lock().unwrap().push((map, n, word(0) & LOOK != 0));
+        if n == 0 {
+            assert_eq!(size, 4);
+            assert_eq!(&question[8..], layout(map).as_bytes());
+            assert_eq!(word(4) as usize, layout(map).len());
+        } else if word(0) & LOOK == 0 {
+            assert_eq!(question.len(), 4 + n * input_on(map));
+        } else {
+            assert_eq!(question.len(), 4 + n * (input_on(map) + 4) + size / 4 * OPTION);
+        }
+        Ok(vec![0; size])
+    });
+    let mut rng = Rng::new(3);
+    let mut list = vec![];
+    for map in [0, 4, 4, 1, 0] {
+        let s = State::new(&Config { map, ..config(random_factions(&mut rng)) }, &mut rng);
+        big.further(&[(&s, 0), (&s, 1)]);
+        plans(&s, &mut list);
+        big.look(&[(&s, &list)], 1);
+    }
+    let ask = |map| [(map, 2, false), (map, 1, true)];
+    let new = |map| [[(map, 0, false)].to_vec(), ask(map).to_vec()].concat();
+    let want = [ask(0).to_vec(), new(4), ask(4).to_vec(), new(1), ask(0).to_vec()].concat();
+    assert_eq!(*heard.lock().unwrap(), want);
 }
 
 /// Without a helper the network's look at all options decides which ones it
@@ -338,7 +575,18 @@ fn duels_are_fair() {
     let helper = Arc::new(Net::new(&mut Rng::new(1)));
     let rival = Bot::Greedy;
     let (duel, top, look) = (true, 0, [0; 2]);
-    let o = Contest { helper, duel, top, look, rival, setups: 4, seed: 5, threads: 2, tables: 7 };
+    let o = Contest {
+        helper,
+        duel,
+        top,
+        look,
+        rival,
+        boards: false,
+        setups: 4,
+        seed: 5,
+        threads: 2,
+        tables: 7,
+    };
     // Also if both make their own shortlists, or play what comes first.
     for look in [[0; 2], [4; 2], [1; 2]] {
         let o = Contest { look, helper: o.helper.clone(), rival: Bot::Greedy, ..o };
@@ -350,16 +598,26 @@ fn duels_are_fair() {
 /// Self-play saves whole positions, and ends when nobody answers any more.
 #[test]
 fn solo_games_are_saved() {
-    assert_eq!(solo_games(0.0, 1, 0), 0);
-    let n = solo_games(0.5, 1, 0);
+    assert_eq!(solo_games(0.0, 1, 0, false, false), 0);
+    let n = solo_games(0.5, 1, 0, false, false);
     assert!(n > 2, "{n}");
     // Most moves after one look, and with others.
-    let n = solo_games(0.5, 6, 2);
+    let n = solo_games(0.5, 6, 2, false, false);
     assert!(n > 2, "{n}");
+    // One that plays, one that judges and guests. The last position judged in
+    // a game has only the result, now and then in round 4 or 5 as well.
+    let n = solo_games(0.0, 10, 2, true, false);
+    assert!(n < 20, "{n}");
+}
+
+/// The same with extra tiles, landscapes and both turn orders mixed.
+#[test]
+fn mixed_games_are_saved() {
+    solo_games(0.0, 5, 0, false, true);
 }
 
 /// Plays some and returns how many saved positions began a game again.
-fn solo_games(again: f32, sparse: usize, rivals: usize) -> usize {
+fn solo_games(again: f32, sparse: usize, rivals: usize, guests: bool, mix: bool) -> usize {
     /// Stops after so many bytes.
     struct Some(Zeros, usize);
     impl Read for Some {
@@ -371,7 +629,8 @@ fn solo_games(again: f32, sparse: usize, rivals: usize) -> usize {
             }
         }
     }
-    let dir = std::env::temp_dir().join(format!("hexterra-solo-{}-{again}-{sparse}", std::process::id()));
+    let dir = std::env::temp_dir()
+        .join(format!("hexterra-solo-{}-{again}-{sparse}-{mix}", std::process::id()));
     let o = Solo {
         helper: Arc::new(Net::new(&mut Rng::new(1))),
         top: 4,
@@ -380,7 +639,17 @@ fn solo_games(again: f32, sparse: usize, rivals: usize) -> usize {
         look: 3,
         sparse,
         rivals,
-        how: Practice { area: 1.0, keep: 3, openings: 0.5, again },
+        guests: guests.then(|| vec![Arc::new(Net::new(&mut Rng::new(2)))]),
+        how: Practice {
+            area: 1.0,
+            keep: 3,
+            openings: 0.5,
+            again,
+            mix,
+            tries: 0.5,
+            trace: 0.96,
+            maps: None,
+        },
         fade: [std::time::Duration::from_secs(0), std::time::Duration::from_secs(60)],
         chunk: 200,
         seed: 1,
@@ -405,14 +674,15 @@ fn solo_games(again: f32, sparse: usize, rivals: usize) -> usize {
                 .filter(|d| {
                     let word =
                         |k: usize| i16::from_le_bytes([d[INPUT + 1 + 2 * k], d[INPUT + 2 + 2 * k]]);
-                    let round = d[INPUT - 8 - 88..].iter().position(|&b| b == 1).unwrap();
+                    let round = d[INPUT - NEWS - 8 - 88..].iter().position(|&b| b == 1).unwrap();
                     (4..6).contains(&round) && (0..2).all(|k| word(k) == word(8 + k))
                 })
                 .count();
             for d in x.chunks(size).filter(|_| kind == "look") {
                 let n = d[INPUT + 1] as usize;
                 // Five, or six with the small network, and a stronghold.
-                assert!((2..=7).contains(&n));
+                // With the new things up to three more.
+                assert!((2..=if mix { 10 } else { 7 }).contains(&n));
                 for (k, v) in d[INPUT + 2 + MOST * OPTION..].chunks(2).enumerate() {
                     assert_eq!(i16::from_le_bytes([v[0], v[1]]) == i16::MIN, k >= n);
                 }
@@ -440,4 +710,67 @@ fn judgements_can_be_copied() {
     }
     assert!(played * 10 > n * 4 && played * 10 < n * 8, "{played} of {n}");
     std::fs::remove_file(path).unwrap();
+}
+
+/// Both kinds of games give decisions and positions with what was answered.
+#[test]
+fn imitating_asks_about_many_games() {
+    struct Some(Zeros, usize);
+    impl Read for Some {
+        fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> {
+            if self.0 .0 > self.1 {
+                Ok(0)
+            } else {
+                self.0.read(b)
+            }
+        }
+    }
+    for full in [false, true] {
+        let base =
+            std::env::temp_dir().join(format!("hexterra-imitate-{full}-{}", std::process::id()));
+        let dirs = [base.join("helped"), base.join("own")];
+        let o = Imitate {
+            helpers: vec![Arc::new(Net::new(&mut Rng::new(1)))],
+            helped: 30,
+            own: 30,
+            own_from: std::time::Duration::ZERO,
+            every: [10, 3],
+            full,
+            openings: 0.3,
+            chunk: 100,
+            seed: 1,
+            threads: 2,
+        };
+        let e = imitate(
+            &o,
+            [&dirs[0], &dirs[1]],
+            "copy",
+            &mut Zeros(0),
+            &mut Some(Zeros(0), 2_000_000),
+        );
+        assert_eq!(e.unwrap_err().kind(), std::io::ErrorKind::UnexpectedEof);
+        // The points so far only count in positions after the options.
+        let mut points = 0;
+        for dir in dirs {
+            let files: Vec<_> =
+                std::fs::read_dir(&dir).unwrap().map(|f| f.unwrap().path()).collect();
+            for (kind, size) in [("pos", RECORD), ("look", DECISION)] {
+                let mut n = 0;
+                for f in files.iter().filter(|f| f.extension().is_some_and(|e| e == kind)) {
+                    let x = std::fs::read(f).unwrap();
+                    assert_eq!(x.len() % size, 0);
+                    n += x.len() / size;
+                    for d in x.chunks(size).filter(|_| kind == "look") {
+                        let n = d[INPUT + 1] as usize;
+                        assert!((2..=MOST).contains(&n));
+                        let worth = &d[DECISION - 2 * MOST..][..2 * n];
+                        points += worth.iter().any(|&b| b != 0) as usize;
+                    }
+                }
+                assert!(n >= 100, "{dir:?} {kind} {n}");
+            }
+        }
+        assert_eq!(points > 0, full);
+        std::fs::remove_dir_all(base).unwrap();
+    }
 }

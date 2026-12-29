@@ -19,6 +19,7 @@
 
 pub mod ai;
 pub mod board;
+pub mod builder;
 pub mod data;
 mod moves;
 mod rng;
@@ -27,6 +28,6 @@ mod state;
 pub use moves::{Conv, Move, MoveList, PASS_FINAL};
 pub use rng::Rng;
 pub use state::{
-    Config, FinalScore, IllegalMove, NextIncome, Pending, Phase, Player, Price, State, NONE,
+    Config, Extra, FinalScore, IllegalMove, NextIncome, Pending, Phase, Player, Price, State, NONE,
     USED_BONUS, USED_FAVOR, USED_STRONGHOLD,
 };

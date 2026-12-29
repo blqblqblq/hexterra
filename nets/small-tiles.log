@@ -1,0 +1,43 @@
+2026-12-29 19:23 1.20 million weights
+minutes  learned  new positions, games | error while learning: points, choice | time spent playing | part of the final lead it explains on games kept apart, this network then nets/small2-full/final.pt | points lost in one look: first, best of four | one look against nets/small2-full/final.pt
+    5.0     1.9M   1.38M   139.4k |  57.15 0.234 | 29% | plain 70.8% 70.4%, tiles 70.5% 64.9%, landscapes 69.8% 69.1%, both 66.5% 59.4% | 0.39 0.01
+   10.0     3.9M   1.50M   150.9k |  54.12 0.200 | 27% | plain 71.0% 70.7%, tiles 70.4% 64.3%, landscapes 70.1% 69.2%, both 67.2% 59.9% | 0.36 0.01
+   15.1     6.0M   1.63M   162.9k |  53.03 0.177 | 27% | plain 70.7% 70.4%, tiles 70.1% 64.2%, landscapes 68.8% 67.9%, both 68.0% 60.3% | 0.33 0.01
+   20.1     7.2M   1.79M   179.2k |  52.25 0.157 | 54% | plain 70.6% 70.3%, tiles 70.0% 64.2%, landscapes 68.9% 67.8%, both 68.0% 60.8% | 0.33 0.01
+   25.2     8.0M   2.00M   201.1k |  51.78 0.124 | 66% | plain 70.6% 70.4%, tiles 69.8% 64.0%, landscapes 68.9% 67.6%, both 67.6% 60.3% | 0.34 0.01
+   30.2     8.9M   2.23M   223.1k |  51.00 0.118 | 64% | plain 70.5% 70.4%, tiles 70.3% 64.7%, landscapes 68.9% 67.7%, both 67.9% 60.7% | 0.33 0.01 | plain 48.5% ±1.5, 129.4 to 130.0, area 11.1 to 11.1 | tiles 72.7% ±1.9, 131.2 to 119.7, area 11.2 to 10.5 | both 77.4% ±1.8, 132.0 to 118.8, area 11.7 to 10.7
+   36.8     9.8M   2.44M   243.5k |  50.57 0.117 | 67% | plain 71.0% 70.7%, tiles 70.3% 64.8%, landscapes 68.8% 67.3%, both 68.0% 61.3% | 0.33 0.01
+   41.9    10.6M   2.66M   263.9k |  49.78 0.114 | 66% | plain 71.1% 70.9%, tiles 70.4% 65.0%, landscapes 68.4% 67.0%, both 68.2% 61.6% | 0.33 0.01
+   46.9    11.5M   2.87M   285.1k |  48.93 0.113 | 66% | plain 71.0% 70.8%, tiles 70.3% 65.0%, landscapes 68.1% 66.8%, both 68.1% 61.6% | 0.34 0.01
+   52.0    12.3M   3.08M   305.7k |  48.33 0.111 | 66% | plain 71.2% 70.9%, tiles 70.4% 65.1%, landscapes 68.0% 66.8%, both 68.2% 61.5% | 0.34 0.01
+   57.0    13.2M   3.29M   325.9k |  48.48 0.110 | 66% | plain 71.2% 70.9%, tiles 70.4% 65.1%, landscapes 67.9% 66.8%, both 68.2% 61.5% | 0.33 0.01
+   62.1    14.0M   3.51M   346.7k |  48.05 0.109 | 66% | plain 71.2% 70.9%, tiles 70.5% 65.1%, landscapes 67.9% 66.8%, both 68.3% 61.5% | 0.34 0.01 | plain 45.7% ±1.5, 129.6 to 130.4, area 11.0 to 11.2 | tiles 73.9% ±2.0, 131.5 to 119.6, area 11.5 to 10.4 | both 79.3% ±1.7, 133.0 to 118.4, area 12.0 to 10.6
+   68.7    14.8M   3.71M   367.7k |  47.91 0.107 | 66% | plain 71.2% 70.9%, tiles 70.5% 65.1%, landscapes 67.9% 66.8%, both 68.4% 61.5% | 0.33 0.01
+   73.8    15.7M   3.92M   387.6k |  48.03 0.106 | 66% | plain 71.2% 70.9%, tiles 70.5% 65.1%, landscapes 67.9% 66.8%, both 68.4% 61.5% | 0.33 0.01
+   78.8    16.5M   4.14M   408.8k |  47.86 0.105 | 67% | plain 71.3% 70.9%, tiles 70.6% 65.1%, landscapes 67.8% 66.8%, both 68.4% 61.5% | 0.33 0.01
+   83.9    17.4M   4.35M   428.6k |  47.64 0.105 | 66% | plain 71.2% 70.9%, tiles 70.5% 65.1%, landscapes 67.9% 66.8%, both 68.4% 61.5% | 0.33 0.01
+   89.0    18.2M   4.56M   449.7k |  47.77 0.105 | 65% | plain 71.2% 70.9%, tiles 70.5% 65.1%, landscapes 67.9% 66.8%, both 68.5% 61.5% | 0.33 0.01
+   94.0    19.1M   4.76M   469.7k |  47.82 0.104 | 67% | plain 71.2% 70.9%, tiles 70.5% 65.1%, landscapes 68.0% 66.8%, both 68.6% 61.5% | 0.33 0.01 | plain 48.6% ±1.5, 129.6 to 129.7, area 11.2 to 11.1 | tiles 73.8% ±1.9, 131.5 to 119.4, area 11.5 to 10.4 | both 78.4% ±1.8, 132.1 to 118.8, area 11.8 to 10.7
+  100.7    19.9M   4.97M   490.4k |  47.80 0.104 | 66% | plain 71.3% 70.9%, tiles 70.5% 65.1%, landscapes 68.0% 66.8%, both 68.6% 61.5% | 0.33 0.01
+  105.7    20.8M   5.19M   510.8k |  48.15 0.104 | 65% | plain 71.3% 70.9%, tiles 70.5% 65.1%, landscapes 68.0% 66.8%, both 68.6% 61.5% | 0.33 0.01
+  110.8    21.6M   5.40M   530.9k |  48.41 0.104 | 67% | plain 71.3% 70.9%, tiles 70.6% 65.1%, landscapes 68.0% 66.8%, both 68.6% 61.5% | 0.33 0.01
+  115.8    22.4M   5.61M   551.2k |  48.59 0.104 | 66% | plain 71.3% 70.9%, tiles 70.5% 65.1%, landscapes 68.0% 66.8%, both 68.6% 61.5% | 0.34 0.01
+  120.0    23.1M   5.78M   567.9k |  48.86 0.103 | 66% | plain 71.2% 70.9%, tiles 70.6% 65.1%, landscapes 68.0% 66.8%, both 68.6% 61.5% | 0.34 0.01 | plain 48.3% ±1.7, 129.8 to 129.6, area 11.2 to 11.1 | tiles 74.8% ±1.8, 131.4 to 119.2, area 11.4 to 10.3 | both 77.6% ±1.7, 132.6 to 118.6, area 11.9 to 10.5
+2026-12-29 21:24 done
+== final matches, one look, 21:24
+-- base game
+nets\small-tiles\final.pt against nets/small2-full/final.pt, choosing from its own 1: 1800 games
+  wins 50.3% ±0.9, 130.0 to 130.2, area 11.0 to 11.1 (50% is even)
+-- --clockwise
+nets\small-tiles\final.pt against nets/small2-full/final.pt, choosing from its own 1: 1800 games
+  wins 51.1% ±0.9, 130.0 to 130.0, area 11.0 to 11.0 (50% is even)
+-- --extra-tiles
+nets\small-tiles\final.pt against nets/small2-full/final.pt, choosing from its own 1: 1800 games
+  wins 72.5% ±1.0, 131.2 to 119.5, area 11.4 to 10.3 (50% is even)
+-- --landscapes
+nets\small-tiles\final.pt against nets/small2-full/final.pt, choosing from its own 1: 1800 games
+  wins 56.1% ±1.0, 131.5 to 128.1, area 11.7 to 11.1 (50% is even)
+-- --extra-tiles --landscapes
+nets\small-tiles\final.pt against nets/small2-full/final.pt, choosing from its own 1: 1800 games
+  wins 77.4% ±1.0, 132.2 to 118.2, area 11.9 to 10.5 (50% is even)
+Tue Dec 29 21:32:24 RST 2026

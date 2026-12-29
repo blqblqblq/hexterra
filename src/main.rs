@@ -22,6 +22,9 @@ hexterra sim  [options]     random games as a speed test
   --seed N           repeatable setup and bots
   --clockwise        next round the first to pass starts, then clockwise;
                      normally the order follows the order of passing
+  --map NAME         original, fire-ice-1, fire-ice-2, loon-lakes or fjords
+  --extra-tiles      with the extra town tiles, bonus card and round tile
+  --landscapes       with a special landscape for every faction
   --seconds N        sim: how long to run (default 5)
   --threads N        sim: default is every core
   --fast             sim: no conversions after an action";
@@ -66,6 +69,12 @@ fn parse(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
             "--seconds" => a.seconds = num(value()?)?.max(1),
             "--threads" => a.threads = (num(value()?)? as usize).max(1),
             "--clockwise" => a.cfg.pass_order = false,
+            "--extra-tiles" => a.cfg.extra = Extra::ALL,
+            "--landscapes" => a.cfg.landscapes = true,
+            "--map" => {
+                let v = value()?;
+                a.cfg.map = find_map(&v).ok_or(format!("unknown map: {v}"))?;
+            }
             "--fast" => a.cfg.convert_after_action = false,
             "--factions" => {
                 for name in value()?.split(',') {
@@ -184,7 +193,7 @@ fn play(a: &Args) {
         if seat >= first_bot {
             let plan = thinker.choose(&a.bot, &s, &mut rng);
             for m in plan.moves() {
-                println!("{}: {m}", seat_name(&s, seat));
+                println!("{}: {}", seat_name(&s, seat), m.on(s.map()));
             }
             s = plan.after;
             continue;
@@ -230,7 +239,7 @@ fn play(a: &Args) {
                     }
                     let hits: Vec<usize> = (0..buf.len())
                         .filter(|&k| {
-                            let text = buf[k].to_string().to_lowercase();
+                            let text = buf[k].on(s.map()).to_string().to_lowercase();
                             line.split_whitespace().all(|w| text.contains(w))
                         })
                         .collect();
@@ -285,13 +294,13 @@ fn seat_name(s: &State, i: usize) -> String {
 
 fn prompt_hint(s: &State) -> String {
     match s.pending() {
-        Some(Pending::Leech { player, amount }) => {
+        Some(Pending::Leech { player, amount, .. }) => {
             let g = s.leech_gain(player as usize, amount);
-            format!(" (gain {g} power for {} VP)", g - 1)
+            format!(" (gain {g} power for {} VP)", g.saturating_sub(1))
         }
         Some(Pending::Spades { count, .. }) => format!(" ({count} spades)"),
         Some(Pending::Favor { .. }) => " (favor tile)".into(),
-        Some(Pending::Town { .. }) => " (town tile)".into(),
+        Some(Pending::Town { .. } | Pending::Growth { .. }) => " (town tile)".into(),
         _ => String::new(),
     }
 }
@@ -300,22 +309,27 @@ fn print_board(s: &State, color: bool) {
     // Terrain letters: Yellow browN blacK Blue Green graY(S) Red, `~` river.
     const LETTERS: &[u8; 7] = b"YNKBGSR";
     const ANSI: [&str; 7] = ["30;103", "97;48;5;94", "97;40", "97;44", "30;42", "30;47", "97;41"];
+    let map = s.map();
     match s.round {
         0 => println!("\nSetup"),
         r => println!("\nRound {r} of {ROUNDS}"),
     }
     print!("    ");
     (1..=13).for_each(|c| print!("{c:<5}"));
-    println!("(rows B, D, F, H sit half a hex to the right)");
-    for r in 0..ROWS {
-        print!("{} {}", (b'A' + r as u8) as char, if r % 2 == 1 { "   " } else { " " });
+    println!("(rows {} sit half a hex to the right)", ["B, D, F, H", "A, C, E, G, I"][map.top]);
+    for r in map.top..map.top + MAP_ROWS {
+        print!("{} {}", (b'A' + (r - map.top) as u8) as char, if r % 2 == 1 { "   " } else { " " });
         for c in 0..row_len(r) {
             let h = hex_at(r, c);
+            let owner = s.players().iter().position(|p| p.all >> h & 1 == 1);
             let Some(t) = s.land.iter().position(|m| m >> h & 1 == 1) else {
-                print!(" ~~  ");
+                // Only the Mermaids' special landscape stands on a river.
+                match owner {
+                    Some(i) => print!("~{}L  ", i + 1),
+                    None => print!(" ~~  "),
+                }
                 continue;
             };
-            let owner = s.players().iter().position(|p| p.all >> h & 1 == 1);
             let what = owner.map_or("  ".into(), |i| {
                 let p = &s.players()[i];
                 let kind = if p.trading >> h & 1 == 1 {
@@ -326,6 +340,8 @@ fn print_board(s: &State, color: bool) {
                     'H'
                 } else if p.sanctuary == h {
                     'A'
+                } else if p.landscape == h {
+                    'L'
                 } else {
                     'D'
                 };
@@ -342,10 +358,13 @@ fn print_board(s: &State, color: bool) {
     }
     println!("Y yellow, N brown, K black, B blue, G green, S gray, R red, ~~ river");
     println!("1D = player 1's Dwelling; T trading house, E temple, H stronghold, A sanctuary");
+    if s.landscapes {
+        println!("L special landscape");
+    }
     for (i, p) in s.players().iter().enumerate() {
         for &b in &p.bridges[..p.bridge_count as usize] {
-            let (u, v) = BRIDGES[b as usize];
-            println!("bridge P{}: {}-{}", i + 1, hex_name(u), hex_name(v));
+            let (u, v) = s.map().links()[b as usize];
+            println!("bridge P{}: {}-{}", i + 1, map.hex_name(u), map.hex_name(v));
         }
     }
 }
@@ -372,7 +391,7 @@ fn print_players(s: &State) {
             p.shipping(),
             p.dig,
             p.cults.map(|b| b.to_string()).join("/"),
-            p.keys,
+            p.towns,
             if p.bonus == NONE { "-" } else { BONUS_NAMES[p.bonus as usize] },
             if p.passed { " (passed)" } else { "" },
             favors.join(" ")
@@ -397,7 +416,9 @@ fn print_info(s: &State) {
     }
     println!("Town tiles left");
     for (t, n) in s.towns_left.iter().enumerate() {
-        println!("  {n}x {}", TOWN_NAMES[t]);
+        if t < BASE_TOWNS || *n > 0 {
+            println!("  {n}x {}", TOWN_NAMES[t]);
+        }
     }
     println!("Shared power actions");
     for a in 0..6 {

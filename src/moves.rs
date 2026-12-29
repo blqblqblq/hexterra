@@ -41,6 +41,10 @@ pub enum Move {
         color: u8,
         build: bool,
     },
+    /// Place the special landscape here instead of plain home terrain, for the
+    /// same spades. For Mermaids a river hex, for one spade; for Chaos
+    /// Magicians free, with their stronghold.
+    Landscape(u8),
     AdvanceShipping,
     AdvanceDigging,
     Upgrade {
@@ -68,6 +72,8 @@ pub enum Move {
         hex: u8,
         build: bool,
     },
+    /// Nomads: a sandstorm that places the special landscape.
+    SandstormCamp(u8),
     GiantSpades,
     SwarmUpgrade(u8),
     AurenCult(u8),
@@ -75,9 +81,14 @@ pub enum Move {
 
     // Follow-up decisions
     Leech(bool),
+    /// Nomads' Trading Camp: a coin instead of the power.
+    LeechCoin,
     TakeFavor(u8),
     TakeTown(u8),
     CultStep(u8),
+    /// Witches' Raven's Blunder: the usual 5 VP for a new town, or 3 steps.
+    TownPoints,
+    TownCult(u8),
     /// Darklings' stronghold: turn this many workers into priests.
     Ordain(u8),
     /// Give up the remaining spades (or the optional dwelling).
@@ -87,15 +98,32 @@ pub enum Move {
 
 pub const PASS_FINAL: u8 = 255;
 
+impl Move {
+    /// To write down with the names of the hexes on this map.
+    pub fn on(self, map: &Map) -> OnMap<'_> {
+        OnMap(self, map)
+    }
+}
+
+/// On the original map.
 impl fmt::Display for Move {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        self.on(&MAPS[BASE_MAP as usize]).fmt(f)
+    }
+}
+
+pub struct OnMap<'a>(Move, &'a Map);
+
+impl fmt::Display for OnMap<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         use Move::*;
+        let hex_name = |h: u8| self.1.hex_name(h);
         let cult = |c: u8| CULT_NAMES[c as usize];
         let bridge = |b: u8| {
-            let (u, v) = BRIDGES[b as usize];
+            let (u, v) = self.1.links()[b as usize];
             format!("{}-{}", hex_name(u), hex_name(v))
         };
-        match *self {
+        match self.0 {
             PickFaction(x) => write!(f, "faction {}", FACTIONS[x as usize].name),
             Place(h) => write!(f, "place {}", hex_name(h)),
             PickBonus(b) => write!(f, "bonus {} ({})", b + 1, BONUS_NAMES[b as usize]),
@@ -118,6 +146,7 @@ impl fmt::Display for Move {
                 COLOR_NAMES[color as usize],
                 if build { " and build" } else { "" }
             ),
+            Landscape(h) => write!(f, "special landscape on {}", hex_name(h)),
             AdvanceShipping => write!(f, "advance shipping"),
             AdvanceDigging => write!(f, "advance digging"),
             Upgrade { hex, to } => {
@@ -138,15 +167,21 @@ impl fmt::Display for Move {
             Sandstorm { hex, build } => {
                 write!(f, "sandstorm {}{}", hex_name(hex), if build { " and build" } else { "" })
             }
+            SandstormCamp(h) => {
+                write!(f, "sandstorm {} with special landscape", hex_name(h))
+            }
             GiantSpades => write!(f, "stronghold: 2 spades"),
             SwarmUpgrade(h) => write!(f, "free trading house {}", hex_name(h)),
             AurenCult(c) => write!(f, "stronghold: 2 steps on {}", cult(c)),
             DoubleTurn => write!(f, "stronghold: two actions"),
             Leech(true) => write!(f, "accept power"),
             Leech(false) => write!(f, "decline power"),
+            LeechCoin => write!(f, "take 1 coin instead of power"),
             TakeFavor(t) => write!(f, "favor {} ({})", t + 1, FAVOR_NAMES[t as usize]),
             TakeTown(t) => write!(f, "town {} ({})", t + 1, TOWN_NAMES[t as usize]),
             CultStep(c) => write!(f, "step on {}", cult(c)),
+            TownPoints => write!(f, "5 vp for the new town"),
+            TownCult(c) => write!(f, "3 steps on {} for the new town", cult(c)),
             Ordain(n) => write!(f, "ordain {n} workers"),
             Stop => write!(f, "stop"),
             EndTurn => write!(f, "end turn"),
@@ -154,9 +189,9 @@ impl fmt::Display for Move {
     }
 }
 
-/// Upper bound on legal moves: 77 land hexes with at most 7 terraforming
-/// options each is 539; every other kind of move together stays below 400.
-const CAP: usize = 1024;
+/// Upper bound on legal moves: 80 land hexes (Fjords) with at most 8 terraforming
+/// options each is 640; every other kind of move together stays below 500.
+const CAP: usize = 1200;
 
 /// Reusable move buffer; never allocates.
 pub struct MoveList {

@@ -22,7 +22,8 @@ struct Row {
 fn hex(name: &str) -> u8 {
     let row = (name.as_bytes()[0] - b'a') as usize;
     let nth: usize = name[1..].parse().unwrap();
-    let mut land = (0..row_len(row)).map(|c| hex_at(row, c)).filter(|&h| LAND >> h & 1 == 1);
+    let mut land =
+        (0..row_len(row)).map(|c| hex_at(row, c)).filter(|&h| MAPS[0].land >> h & 1 == 1);
     land.nth(nth - 1).unwrap_or_else(|| panic!("no hex {name}"))
 }
 fn cult(name: &str) -> u8 {
@@ -63,7 +64,7 @@ impl Replay {
         let cfg = Config { factions, pass_order: false, ..Config::new(names.len()) };
         let mut s = State::new(&cfg, &mut Rng::new(1));
         s.scoring.copy_from_slice(&scoring);
-        let all = (1u16 << BONUS_COUNT) - 1;
+        let all = (1u16 << BASE_BONUS) - 1;
         s.bonus_free = deleted.iter().fold(all, |m, b| m & !(1 << b));
         assert_eq!(s.bonus_free.count_ones() as usize, names.len() + 3);
         Replay { s, rows }
@@ -93,7 +94,7 @@ impl Replay {
     /// Power offers wait for an answer before anything else can happen. The
     /// log may list the answers in another order.
     fn answer_offers(&mut self) {
-        while let Some(Pending::Leech { player, amount }) = self.s.pending() {
+        while let Some(Pending::Leech { player, amount, .. }) = self.s.pending() {
             let seat = player as usize;
             let gain = self.s.leech_gain(seat, amount);
             let is_answer = |r: &Row| r.todo.len() == 1 && r.todo[0].starts_with("leech");
@@ -201,7 +202,10 @@ impl Replay {
             ["bridge", ends] => {
                 let (a, b) = ends.split_once(':').unwrap();
                 let (a, b) = (hex(a), hex(b));
-                let k = BRIDGES.iter().position(|&(u, v)| (u, v) == (a, b) || (u, v) == (b, a));
+                let k = MAPS[0]
+                    .bridges()
+                    .iter()
+                    .position(|&(u, v)| (u, v) == (a, b) || (u, v) == (b, a));
                 one(Move::PowerBridge(k.unwrap() as u8))
             }
             ["send", "p", "to", c] => {

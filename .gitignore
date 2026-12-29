@@ -14,3 +14,8 @@ nets/*/*
 !nets/run3/stopped.net
 !nets/big2/final.pt
 !nets/big3/final.pt
+!nets/big5/final.pt
+!nets/small2-full/final.pt
+!nets/small-tiles/final.pt
+!nets/small-maps-start/final.pt
+!nets/small-maps/final.pt

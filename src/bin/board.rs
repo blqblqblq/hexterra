@@ -4,10 +4,11 @@
 //! background thread plays the bots, so the page stays responsive.
 
 use hexterra::ai::arena::random_factions;
+use hexterra::ai::big::Big;
 use hexterra::ai::bot::{margin, Bot, Thinker};
 use hexterra::ai::net::OUT;
-use hexterra::ai::plan::{by_converting, plans};
-use hexterra::ai::search::{advise, Advice, Budget};
+use hexterra::ai::plan::{by_converting, is_about, plans};
+use hexterra::ai::search::{advise, pick, Advice, Budget, Memory};
 use hexterra::board::*;
 use hexterra::data::*;
 use hexterra::*;
@@ -27,6 +28,11 @@ board [options]        play in the browser against three bots
   --think SECONDS      how long a network reads ahead per decision (default 1)
   --hint SECONDS       the longest \"Show best move\" may take (default 60)
   --game FILE          open a saved game (what /state says), with undo
+  --map NAME           original, fire-ice-1, fire-ice-2, loon-lakes or fjords; for
+                       a new game on the page there is a list to choose from
+  --no-extra-tiles     without the extra town tiles, bonus card and round tile;
+                       for a new game on the page there is a box
+  --no-landscapes      without a special landscape for every faction; also a box
   --port N             default 7878";
 
 struct Entry {
@@ -107,20 +113,36 @@ struct Game {
     /// Whether the person chooses a faction, rather than being dealt one.
     choose: bool,
     clockwise: bool,
+    /// With the tiles of the small expansions.
+    extra: bool,
+    /// With a special landscape for every faction.
+    landscapes: bool,
+    /// One of `MAPS`.
+    map: u32,
     /// The bots wait before each of their turns until the person says go.
     paused: bool,
     go: bool,
+    /// The bots share what they read, keep it, and read on while the person
+    /// thinks.
+    persistent: bool,
 }
 
 /// Advice for the person, worked out in the background.
 struct Hint {
     /// The game's version it is about.
     version: u64,
+    map: &'static Map,
     stop: Arc<AtomicBool>,
     start: Instant,
     /// Seconds it took, once it is done.
     took: Option<f32>,
     best: Vec<Advice>,
+    /// Whether the thread of the bots works it out, from what they read.
+    from_memory: bool,
+    /// What the person asked about; empty if it is about the best move.
+    asked: Vec<Move>,
+    /// The longest it may take.
+    most: Duration,
 }
 
 struct Shared {
@@ -133,36 +155,77 @@ struct Shared {
     threads: usize,
 }
 impl Shared {
-    /// Starts working on a hint, unless one for this position exists already.
-    fn give_hint(self: &Arc<Self>, version: u64) {
+    /// Starts working on a hint, unless the same one exists already. With an
+    /// option, it is about that one, compared with the best others.
+    fn give_hint(self: &Arc<Self>, version: u64, option: Option<usize>) {
         let game = self.game.lock().unwrap();
         let (s, seat) = (game.state, game.human);
         let Some(net) = game.net.clone() else { return };
         if version != game.version || s.is_over() || s.to_move() != seat {
             return;
         }
+        let (mut asked, mut most) = (vec![], self.hint_time);
+        if let Some(i) = option {
+            let Some(moves) = game.options().get(i).cloned() else { return };
+            if !matches!(net, Bot::Big(..)) {
+                return;
+            }
+            (asked, most) = (moves, most / 2);
+        }
         let mut hint = self.hint.lock().unwrap();
-        if hint.as_ref().is_some_and(|h| h.version == version) {
-            return;
+        if let Some(old) = hint.as_ref() {
+            if old.version == version && old.asked == asked {
+                return;
+            }
+            old.stop.store(true, Ordering::Relaxed);
         }
         let stop = Arc::new(AtomicBool::new(false));
-        let start = Instant::now();
-        *hint = Some(Hint { version, stop: stop.clone(), start, took: None, best: vec![] });
+        *hint = Some(Hint {
+            version,
+            map: s.map(),
+            stop: stop.clone(),
+            start: Instant::now(),
+            took: None,
+            best: vec![],
+            from_memory: game.shares(),
+            asked: asked.clone(),
+            most,
+        });
+        if game.shares() {
+            self.changed.notify_all();
+            return;
+        }
         let shared = self.clone();
         std::thread::spawn(move || {
-            let update = |best: &[Advice], done: bool| {
-                let mut hint = shared.hint.lock().unwrap();
-                if let Some(h) = hint.as_mut().filter(|h| h.version == version) {
-                    h.best = best[..best.len().min(4)].to_vec();
-                    h.took = done.then(|| start.elapsed().as_secs_f32());
-                }
-            };
-            let (time, threads) = (shared.hint_time, shared.threads);
+            let update = |best: &[Advice], done| shared.update_hint(&stop, best, done);
+            if let (Bot::Big(big, _, set), false) = (&net, asked.is_empty()) {
+                // First find out what to compare it with.
+                let (begin, mut m) = (Instant::now(), Memory::new(big, &s, *set, true));
+                m.read(big, || begin.elapsed() < most / 3 && !stop.load(Ordering::Relaxed));
+                let time = most.saturating_sub(begin.elapsed());
+                let best = m.advise(big, &s, &asked, time, &stop, |best| update(best, false));
+                return update(&best, true);
+            }
+            let (time, threads) = (most, shared.threads);
             // Advice plays for the same thing as the bots do.
             let Some((mind, set)) = net.mind() else { return };
             let best = advise(mind, &s, time, threads, set, &stop, |best| update(best, false));
             update(&best, true);
         });
+    }
+    /// `stop` tells which hint it is about: there may be a newer one.
+    fn update_hint(&self, stop: &Arc<AtomicBool>, best: &[Advice], done: bool) {
+        let mut hint = self.hint.lock().unwrap();
+        if let Some(h) = hint.as_mut().filter(|h| Arc::ptr_eq(&h.stop, stop)) {
+            h.best = best[..best.len().min(4)].to_vec();
+            h.took = done.then(|| h.start.elapsed().as_secs_f32());
+        }
+    }
+    /// The hint that the thread of the bots should work out now, if any.
+    fn hint_wanted(&self, version: u64) -> Option<(Arc<AtomicBool>, Vec<Move>, Duration)> {
+        let hint = self.hint.lock().unwrap();
+        let wanted = |h: &&Hint| h.from_memory && h.took.is_none() && h.version == version;
+        hint.as_ref().filter(wanted).map(|h| (h.stop.clone(), h.asked.clone(), h.most))
     }
     /// The game went on, so nobody waits for the hint any more.
     fn drop_hint(&self) {
@@ -170,42 +233,82 @@ impl Shared {
             h.stop.store(true, Ordering::Relaxed);
         }
     }
+    /// Whether a hint is being worked out now.
+    fn hinting(&self) -> bool {
+        self.hint.lock().unwrap().as_ref().is_some_and(|h| h.took.is_none())
+    }
     fn describe_hint(&self) -> String {
         let hint = self.hint.lock().unwrap();
         let Some(h) = hint.as_ref() else { return "{\"version\":null}".into() };
+        let map = h.map;
         let best = list(&h.best, |a| {
-            let hexes = a.plan.moves().iter().flat_map(|&m| place_of(m).1);
+            let hexes = a.plan.moves().iter().flat_map(|&m| place_of(map, m).1);
             let hexes = hexes.fold(0, |a: Mask, h| a | 1 << h);
             format!(
-                "{{\"moves\":{},\"hexes\":{},\"lead\":{:.1},\"own\":{:.1},\"lines\":{}}}",
-                list(a.plan.moves(), |m| text(&m.to_string())),
+                "{{\"moves\":{},\"hexes\":{},\"lead\":{:.1},\"own\":{:.1},\"lines\":{},\"asked\":{}}}",
+                list(a.plan.moves(), |m| text(&m.on(map).to_string())),
                 list(Bits(hexes), |h| h.to_string()),
                 a.value.lead,
                 a.value.own,
-                a.lines
+                a.lines,
+                is_about(a.plan.moves(), &h.asked)
             )
         });
         let seconds = h.took.unwrap_or_else(|| h.start.elapsed().as_secs_f32());
         format!(
-            "{{\"version\":{},\"done\":{},\"seconds\":{seconds:.0},\"most\":{},\"best\":{best}}}",
+            "{{\"version\":{},\"done\":{},\"seconds\":{seconds:.0},\"most\":{},\"asked\":{},\"best\":{best}}}",
             h.version,
             h.took.is_some(),
-            self.hint_time.as_secs()
+            h.most.as_secs(),
+            h.asked.last().map_or("null".into(), |m| text(&m.on(map).to_string()))
         )
     }
 }
 
 impl Game {
     /// `clockwise` is the turn order of games saved before 28 December 2026.
-    fn new(seed: u64, human: usize, choose: bool, clockwise: bool, net: Option<Bot>) -> Game {
+    fn new(
+        seed: u64,
+        human: usize,
+        choose: bool,
+        clockwise: bool,
+        extra: bool,
+        landscapes: bool,
+        map: u32,
+        net: Option<Bot>,
+    ) -> Game {
         let mut rng = Rng::new(seed);
         let factions = if choose { vec![] } else { random_factions(&mut rng) };
         let pass_order = !clockwise;
-        let state = State::new(&Config { factions, pass_order, ..Config::new(4) }, &mut rng);
+        let tiles = if extra { Extra::ALL } else { Extra::default() };
+        let cfg = Config { factions, pass_order, extra: tiles, landscapes, map, ..Config::new(4) };
+        let state = State::new(&cfg, &mut rng);
         let (history, log, steps) = (vec![], vec![], vec![]);
         let (decision, paused, go) = (None, false, false);
         let version = 0;
-        Game { state, human, version, history, decision, net, log, steps, seed, choose, clockwise, paused, go }
+        Game {
+            state,
+            human,
+            version,
+            history,
+            decision,
+            net,
+            log,
+            steps,
+            seed,
+            choose,
+            clockwise,
+            extra,
+            landscapes,
+            map,
+            paused,
+            go,
+            persistent: false,
+        }
+    }
+    /// Whether the bots share what they read; only big networks can.
+    fn shares(&self) -> bool {
+        self.persistent && matches!(self.net, Some(Bot::Big(..)))
     }
     /// Plays a saved game again, from what `/state` said about it.
     fn open(text: &str, net: Option<Bot>) -> Option<Game> {
@@ -225,14 +328,23 @@ impl Game {
             .map(|(a, b)| (a as usize, b as usize))
             .collect();
         let clockwise = !text.contains("\"passOrder\":true");
+        let extra = text.contains("\"extraTiles\":true");
+        let lands = text.contains("\"landscapes\":true");
+        // Games from before there was a choice are on the original map.
+        let map = match text.split_once("\"map\":\"") {
+            Some((_, rest)) => find_map(rest.split('"').next()?)?,
+            None => BASE_MAP,
+        };
         for choose in [false, true] {
-            let mut game = Game::new(seed, human, choose, clockwise, net.clone());
+            let mut game =
+                Game::new(seed, human, choose, clockwise, extra, lands, map, net.clone());
             let all = steps.iter().filter(|s| s.0 < s.1).all(|&(from, to)| {
                 let (mut s, mut moves) = (game.state, vec![]);
                 for text in log.get(from..to).unwrap_or(&[]) {
                     let mut legal = MoveList::new();
                     s.legal_moves(&mut legal);
-                    let Some(&m) = legal.iter().find(|m| m.to_string() == **text) else {
+                    let Some(&m) = legal.iter().find(|m| m.on(s.map()).to_string() == **text)
+                    else {
                         return false;
                     };
                     s.apply(m);
@@ -262,7 +374,11 @@ impl Game {
         }
         let from = self.log.len();
         for m in moves {
-            self.log.push(Entry { seat, round: before.round, text: m.to_string() });
+            self.log.push(Entry {
+                seat,
+                round: before.round,
+                text: m.on(before.map()).to_string(),
+            });
         }
         let outlook = self.outlook();
         let judged = if seat == self.human { self.judge(&before) } else { None };
@@ -333,7 +449,7 @@ impl Game {
         let rated = list.iter().zip(&out).map(|(p, &o)| (lead(&p.after, o), p));
         let (best, plan) = rated.max_by(|a, b| a.0.total_cmp(&b.0))?;
         let played = lead(s, mind.predict(s, seat));
-        let favourite = plan.moves().iter().map(|m| m.to_string()).collect();
+        let favourite = plan.moves().iter().map(|m| m.on(start.map()).to_string()).collect();
         Some(Judged { loss: (best - played).max(0.0), favourite })
     }
     fn record(
@@ -349,7 +465,8 @@ impl Game {
         let round = before.round;
         let mut change: [Change; 4] =
             std::array::from_fn(|i| Change::new(&before.players()[i], &s.players()[i]));
-        let hexes = moves.iter().flat_map(|&m| place_of(m).1).fold(0, |a: Mask, h| a | 1 << h);
+        let hexes =
+            moves.iter().flat_map(|&m| place_of(s.map(), m).1).fold(0, |a: Mask, h| a | 1 << h);
         // Income, cult rewards and final scoring come with the last move of a
         // round, but are not its doing: they get a step of their own.
         let title = if s.is_over() {
@@ -433,11 +550,25 @@ fn main() {
 fn run() -> Result<(), String> {
     let (mut bot, mut think, mut port) = (Bot::Greedy, 1.0f64, 7878u16);
     let (mut hint, mut saved) = (60u64, None);
+    let (mut extra, mut landscapes) = (true, true);
+    let mut map = BASE_MAP;
     let mut args = std::env::args().skip(1);
     while let Some(k) = args.next() {
         if k == "--help" {
             println!("{USAGE}");
             return Ok(());
+        }
+        // Both were off before 30 December, so those options are still allowed.
+        match k.as_str() {
+            "--extra-tiles" | "--no-extra-tiles" => {
+                extra = k == "--extra-tiles";
+                continue;
+            }
+            "--landscapes" | "--no-landscapes" => {
+                landscapes = k == "--landscapes";
+                continue;
+            }
+            _ => {}
         }
         let v = args.next().ok_or(format!("{k} needs a value"))?;
         let bad = |_| format!("not a number: {v}");
@@ -446,6 +577,7 @@ fn run() -> Result<(), String> {
             "--think" => think = v.parse().map_err(|_| format!("not a number: {v}"))?,
             "--hint" => hint = v.parse().map_err(bad)?,
             "--game" => saved = Some(v),
+            "--map" => map = find_map(&v).ok_or(format!("unknown map: {v}"))?,
             "--port" => port = v.parse().map_err(bad)?,
             _ => return Err(format!("unknown option: {k}")),
         }
@@ -463,7 +595,7 @@ fn run() -> Result<(), String> {
         TcpListener::bind(("127.0.0.1", port)).map_err(|e| format!("port {port}: {e}"))?;
     let net = bot.mind().is_some().then(|| bot.clone());
     let game = match saved {
-        None => Game::new(clock() % 1_000_000_000, 0, true, false, net),
+        None => Game::new(clock() % 1_000_000_000, 0, true, false, extra, landscapes, map, net),
         Some(path) => {
             let text = std::fs::read_to_string(&path).map_err(|e| format!("{path}: {e}"))?;
             Game::open(&text, net).ok_or(format!("{path}: not a saved game"))?
@@ -497,14 +629,62 @@ fn clock() -> u64 {
 fn play_bots(shared: &Shared) {
     let mut t = Thinker::default();
     let mut rng = Rng::new(clock());
+    let mut memory: Option<Memory> = None;
+    // The version in which nothing was left to read for the person's turn.
+    let mut rested = None;
     let mut game = shared.game.lock().unwrap();
     loop {
-        while game.state.is_over() || game.state.to_move() == game.human {
+        let big = match &shared.bot {
+            Bot::Big(big, budget, set) if game.persistent => Some((big, *budget, *set)),
+            _ => None,
+        };
+        if big.is_none() || game.state.is_over() {
+            (memory, rested) = (None, None);
+        }
+        let turn = !game.state.is_over() && game.state.to_move() != game.human;
+        let wanted = big.and_then(|_| shared.hint_wanted(game.version));
+        let rests = rested == Some(game.version) && wanted.is_none();
+        let idle = big.is_none() || game.state.is_over() || rests;
+        if !turn && idle {
             game = shared.changed.wait(game).unwrap();
+            continue;
+        }
+        if !turn && wanted.is_none() && shared.hinting() {
+            // Advice that was asked for before the bots shared anything.
+            game = shared.changed.wait_timeout(game, Duration::from_millis(200)).unwrap().0;
+            continue;
         }
         let (state, version) = (game.state, game.version);
+        // In the middle of the person's decision: from where it started.
+        let from = if turn { state } else { game.decision.unwrap_or(state) };
         drop(game);
-        let plan = *t.choose(&shared.bot, &state, &mut rng);
+        let plan = if let Some((big, budget, set)) = big {
+            let m = memory.get_or_insert_with(|| Memory::new(big, &from, set, !turn));
+            m.follow(big, &from, !turn);
+            if let Some((stop, asked, most)) = wanted {
+                let show = |best: &[Advice]| shared.update_hint(&stop, best, false);
+                let best = m.advise(big, &state, &asked, most, &stop, show);
+                shared.update_hint(&stop, &best, true);
+                game = shared.game.lock().unwrap();
+                continue;
+            }
+            if !turn {
+                let same = || {
+                    let game = shared.game.lock().unwrap();
+                    game.version == version && game.persistent && !shared.hinting()
+                };
+                if !m.read(big, same) {
+                    rested = Some(version);
+                }
+                game = shared.game.lock().unwrap();
+                continue;
+            }
+            think(m, big, budget);
+            plans(&state, &mut t.plans);
+            t.plans[pick(&m.verdicts()).plan]
+        } else {
+            *t.choose(&shared.bot, &state, &mut rng)
+        };
         game = shared.game.lock().unwrap();
         // The move is ready by now, so "next move" is answered at once.
         while game.version == version && game.waits() {
@@ -515,6 +695,17 @@ fn play_bots(shared: &Shared) {
             game.play(plan.moves());
             game.go = false;
         }
+    }
+}
+
+/// A bot's own time, on top of what was read before.
+fn think(m: &mut Memory, big: &Big, budget: Budget) {
+    if m.verdicts().len() < 2 {
+        return;
+    }
+    let start = Instant::now();
+    if let Budget::Time(time, _) = budget {
+        m.read(big, || start.elapsed() < time);
     }
 }
 
@@ -561,11 +752,16 @@ fn answer(stream: TcpStream, shared: &Arc<Shared>, port: u16) -> std::io::Result
                 ("200 OK", JSON, if same { "{}".into() } else { describe(&game) })
             }
             ("GET", "/hint") => ("200 OK", JSON, shared.describe_hint()),
-            ("POST", "/hint") => {
-                shared.give_hint(number("v").unwrap_or(u64::MAX));
+            ("POST", "/hint" | "/ask") => {
+                let option =
+                    (path == "/ask").then(|| number("i").map_or(usize::MAX, |i| i as usize));
+                shared.give_hint(number("v").unwrap_or(u64::MAX), option);
                 ("200 OK", JSON, shared.describe_hint())
             }
-            ("POST", "/move" | "/undo" | "/new" | "/restart" | "/pause" | "/next") => {
+            (
+                "POST",
+                "/move" | "/undo" | "/new" | "/restart" | "/pause" | "/next" | "/persistent",
+            ) => {
                 let mut game = shared.game.lock().unwrap();
                 let before = game.version;
                 match path {
@@ -588,22 +784,36 @@ fn answer(stream: TcpStream, shared: &Arc<Shared>, port: u16) -> std::io::Result
                         game.paused = number("on") == Some(1);
                         game.go = false;
                     }
+                    "/persistent" => {
+                        game.persistent = number("on") == Some(1);
+                        // Another thread would have to go on with it.
+                        shared.drop_hint();
+                    }
                     "/next" => {
                         if number("v") == Some(game.version) && game.waits() {
                             game.go = true;
                         }
                     }
                     _ => {
-                        let (seed, seat, choose, clockwise) = if path == "/restart" {
-                            (game.seed, game.human, game.choose, game.clockwise)
+                        let (extra, lands) = if path == "/restart" {
+                            (game.extra, game.landscapes)
+                        } else {
+                            (number("extra") != Some(0), number("landscapes") != Some(0))
+                        };
+                        let (seed, seat, choose, clockwise, map) = if path == "/restart" {
+                            (game.seed, game.human, game.choose, game.clockwise, game.map)
                         } else {
                             let seat = number("seat").unwrap_or(0).min(3) as usize;
                             let seed = number("seed").unwrap_or_else(clock) % 1_000_000_000;
-                            (seed, seat, number("random") != Some(1), false)
+                            let map = number("map").filter(|&m| m < MAPS.len() as u64);
+                            let map = map.map_or(BASE_MAP, |m| m as u32);
+                            (seed, seat, number("random") != Some(1), false, map)
                         };
                         let (version, paused) = (game.version + 1, game.paused);
+                        let persistent = game.persistent;
                         let net = game.net.take();
-                        *game = Game { version, paused, ..Game::new(seed, seat, choose, clockwise, net) };
+                        let new = Game::new(seed, seat, choose, clockwise, extra, lands, map, net);
+                        *game = Game { version, paused, persistent, ..new };
                     }
                 }
                 if game.version != before {
@@ -646,12 +856,13 @@ fn names(items: &[&str]) -> String {
 }
 
 /// Which part of the page a move belongs to, and the hexes it is about.
-fn place_of(m: Move) -> (&'static str, Vec<u8>) {
+fn place_of(map: &Map, m: Move) -> (&'static str, Vec<u8>) {
     use Move::*;
-    let bridge = |b: u8| vec![BRIDGES[b as usize].0, BRIDGES[b as usize].1];
+    let bridge = |b: u8| vec![map.links()[b as usize].0, map.links()[b as usize].1];
     match m {
         Place(h) => ("place", vec![h]),
-        Build(h) | WitchRide(h) | SwarmUpgrade(h) | RiverTown(h) => ("hex", vec![h]),
+        Build(h) | WitchRide(h) | SwarmUpgrade(h) | RiverTown(h) | Landscape(h)
+        | SandstormCamp(h) => ("hex", vec![h]),
         Transform { hex, .. } | Upgrade { hex, .. } | Sandstorm { hex, .. } => ("hex", vec![hex]),
         PowerBridge(b) | EngineerBridge(b) => ("hex", bridge(b)),
         Burn | Convert(_) => ("convert", vec![]),
@@ -665,7 +876,8 @@ fn place_of(m: Move) -> (&'static str, Vec<u8>) {
         PickFaction(_) => ("faction", vec![]),
         PickBonus(_) => ("card", vec![]),
         EndTurn | Stop => ("end", vec![]),
-        Leech(_) | TakeFavor(_) | TakeTown(_) | CultStep(_) | Ordain(_) => ("choice", vec![]),
+        Leech(_) | LeechCoin | TakeFavor(_) | TakeTown(_) | CultStep(_) | TownPoints
+        | TownCult(_) | Ordain(_) => ("choice", vec![]),
     }
 }
 
@@ -718,11 +930,47 @@ const POWERS: [(&str, &str, bool); FACTION_COUNT] = [
     ("Nothing special before the stronghold", "A favor tile at once; then 2 steps on a cult", true),
 ];
 
+/// The special landscapes: what a player must have first, and what they do.
+const LANDSCAPES: [(&str, &str); FACTION_COUNT] = [
+    // Alchemists
+    ("stronghold", "At once: 1 step of shipping and 1 of digging, each without the priest"),
+    // Darklings
+    ("stronghold", "Counts as a dwelling for tiles that give VP for those"),
+    // Dwarves
+    ("", "Tunnel over 2 hexes from here; use spades from cults for a free tunnel, without points"),
+    // Engineers
+    ("", "Bridges from here may also go over land, between two hexes"),
+    // Halflings
+    ("stronghold", "Hexes next to it cost 1 spade less, but at least 1"),
+    // Cultists
+    ("", "Wins ties on every cult at the end of the game"),
+    // Nomads
+    ("trading house", "When a neighbour builds next to it: 1 coin instead of power, if you like"),
+    // Fakirs
+    ("", "2 coins after every carpet flight"),
+    // Giants
+    ("temple", "At once: 1 free step of digging, with its 6 VP"),
+    // Chaos Magicians
+    ("", "Free on any empty red hex, when you build your stronghold"),
+    // Swarmlings
+    (
+        "sanctuary",
+        "Its town gets another tile at 14, 21 and 28 power, or 12, 18 and 24 with favor tile 5",
+    ),
+    // Mermaids
+    ("", "Goes on a river hex next to your buildings, for 1 spade"),
+    // Witches
+    ("2 temples", "For every new town: 5 VP or 3 steps on a cult"),
+    // Auren
+    ("", "4 VP whenever you reach the top of a cult"),
+];
+
 /// The fixed part of a player's board: costs, and the income each building
 /// brings once it is on the map.
 fn faction_board(faction: u8) -> String {
     let d = &FACTIONS[faction as usize];
     let (power, stronghold, action) = POWERS[faction as usize];
+    let (needs, land) = LANDSCAPES[faction as usize];
     let gain = |c: u8, w: u8, p: u8, pw: u8| format!("[{c},{w},{p},{pw}]");
     let step = |x: &[u8], k: usize| x[k + 1] - x[k];
     let tracks = [
@@ -738,7 +986,7 @@ fn faction_board(faction: u8) -> String {
     ];
     format!(
         "{{\"cost\":{},\"tracks\":[{}],\"base\":{},\"maxShip\":{},\"maxDig\":{},\"digCoins\":{},\
-         \"power\":{},\"stronghold\":{},\"action\":{action}}}",
+         \"power\":{},\"stronghold\":{},\"action\":{action},\"landscape\":[{},{},{}]}}",
         list(d.cost, |(w, c)| format!("[{w},{c}]")),
         tracks.join(","),
         d.dwelling_workers[0],
@@ -746,20 +994,29 @@ fn faction_board(faction: u8) -> String {
         d.max_dig,
         d.dig_coins,
         text(power),
-        text(stronghold)
+        text(stronghold),
+        text(LANDSCAPE_NAMES[faction as usize]),
+        text(needs),
+        text(land)
     )
 }
 
 fn question(s: &State) -> String {
     match s.pending() {
-        Some(Pending::Leech { player, amount }) => {
-            let g = s.leech_gain(player as usize, amount);
-            format!("A neighbour built. Gain {g} power for {} VP?", g - 1)
+        Some(Pending::Leech { player, amount, .. }) => {
+            match s.leech_gain(player as usize, amount) {
+                0 => "A neighbour built next to your Trading Camp".into(),
+                g => format!("A neighbour built. Gain {g} power for {} VP?", g - 1),
+            }
         }
         Some(Pending::Spades { count, .. }) => format!("Use your spades ({count} left)"),
-        Some(Pending::MayBuild { hex, .. }) => format!("Build on {}?", hex_name(hex)),
+        Some(Pending::MayBuild { hex, .. }) => format!("Build on {}?", s.map().hex_name(hex)),
         Some(Pending::Favor { .. }) => "Choose a favor tile".into(),
         Some(Pending::Town { .. }) => "You founded a town: choose its tile".into(),
+        Some(Pending::Growth { .. }) => "Your town grew: choose another tile".into(),
+        Some(Pending::TownReward { .. }) => "What do you want for the new town?".into(),
+        Some(Pending::Workshop { .. }) => "Gloomy Workshop: advance without a priest".into(),
+        Some(Pending::Portal { .. }) => "Place your Chaos Portal on a red hex".into(),
         Some(Pending::Keys { .. }) => "Which cult should reach the top?".into(),
         Some(_) => "Choose".into(),
         None => match s.phase {
@@ -772,10 +1029,12 @@ fn question(s: &State) -> String {
 }
 
 fn describe(g: &Game) -> String {
-    let s = &g.state;
+    let (s, map) = (&g.state, g.state.map());
     let hexes = list(0..HEXES as u8, |h| {
         let (r, c) = row_col(h);
-        let color = s.land.iter().position(|m| m >> h & 1 == 1).map_or(-1, |c| c as i32);
+        // -1 for river and -2 for what is not on the map.
+        let none = if map.river >> h & 1 == 1 { -1 } else { -2 };
+        let color = s.land.iter().position(|m| m >> h & 1 == 1).map_or(none, |c| c as i32);
         let owner = s.players().iter().position(|p| p.all >> h & 1 == 1);
         let kind = owner.map_or(-1, |i| {
             let p = &s.players()[i];
@@ -787,6 +1046,8 @@ fn describe(g: &Game) -> String {
                 3
             } else if p.sanctuary == h {
                 4
+            } else if p.landscape == h {
+                5
             } else {
                 0
             }
@@ -814,12 +1075,12 @@ fn describe(g: &Game) -> String {
             )
         });
         let bridges = list(&p.bridges[..p.bridge_count as usize], |&b| {
-            let (u, v) = BRIDGES[b as usize];
+            let (u, v) = map.links()[b as usize];
             format!("[{u},{v}]")
         });
         format!(
             "{{\"faction\":{},\"color\":{},\"vp\":{},\"coins\":{},\"workers\":{},\"priests\":{},\"placed\":{},\
-             \"bowls\":{:?},\"ship\":{},\"level\":{},\"dig\":{},\"cults\":{:?},\"keys\":{},\"passed\":{},\
+             \"bowls\":{:?},\"ship\":{},\"level\":{},\"dig\":{},\"cults\":{:?},\"towns\":{},\"carpet\":{},\"landscape\":{},\"passed\":{},\
              \"card\":{},\"favors\":{},\"built\":{:?},\"used\":{:?},\"def\":{},\"bridges\":{bridges},\
              \"final\":[{},{},{},{}],\"next\":{next}}}",
             text(p.def().name),
@@ -834,7 +1095,9 @@ fn describe(g: &Game) -> String {
             p.ship,
             p.dig,
             p.cults,
-            p.keys,
+            p.towns,
+            p.carpet,
+            p.has_landscape(),
             p.passed,
             if p.bonus == NONE { "null".into() } else { p.bonus.to_string() },
             list(Bits(p.favors as Mask), |f| f.to_string()),
@@ -855,8 +1118,9 @@ fn describe(g: &Game) -> String {
     });
     let options = list(g.options(), |moves| {
         let last = *moves.last().unwrap();
-        let (kind, at) = place_of(last);
-        let first: Vec<String> = moves[..moves.len() - 1].iter().map(|m| m.to_string()).collect();
+        let (kind, at) = place_of(map, last);
+        let first: Vec<String> =
+            moves[..moves.len() - 1].iter().map(|m| m.on(map).to_string()).collect();
         // "burn 1 power" three times reads better as one line.
         let mut pay: Vec<(String, u32)> = vec![];
         for m in first {
@@ -869,7 +1133,7 @@ fn describe(g: &Game) -> String {
             pay.into_iter().map(|(t, n)| if n > 1 { format!("{n}x {t}") } else { t }).collect();
         format!(
             "{{\"text\":{},\"kind\":\"{kind}\",\"at\":{at:?},\"pay\":{}}}",
-            text(&last.to_string()),
+            text(&last.on(map).to_string()),
             text(&pay.join(", "))
         )
     });
@@ -899,8 +1163,9 @@ fn describe(g: &Game) -> String {
     let log = list(&g.log, |e| format!("[{},{},{}]", e.seat, e.round, text(&e.text)));
     format!(
         "{{\"version\":{},\"seed\":{},\"human\":{},\"mover\":{},\"over\":{},\"round\":{},\
-         \"question\":{},\"undo\":{},\"hints\":{},\"paused\":{},\"waits\":{},\"hexes\":{hexes},\"players\":{players},\
-         \"options\":{options},\"log\":{log},\"steps\":{steps},\"order\":{:?},\"passOrder\":{},\
+         \"question\":{},\"undo\":{},\"hints\":{},\"asks\":{},\"paused\":{},\"persistent\":{},\"waits\":{},\"hexes\":{hexes},\"players\":{players},\
+         \"options\":{options},\"log\":{log},\"steps\":{steps},\"order\":{:?},\"passOrder\":{},\"extraTiles\":{},\"landscapes\":{},\
+         \"map\":\"{}\",\"top\":{},\"maps\":{},\
          \"scoring\":{},\"cards\":{},\"coins\":{:?},\"favorsLeft\":{:?},\"townsLeft\":{:?},\
          \"powerUsed\":{},\"spaces\":{:?},\
          \"cardNames\":{},\"favorNames\":{},\"townNames\":{},\"powerNames\":{},\"powerCost\":{:?}}}",
@@ -913,10 +1178,21 @@ fn describe(g: &Game) -> String {
         text(&question(s)),
         !g.history.is_empty(),
         g.net.is_some(),
+        matches!(g.net, Some(Bot::Big(..))),
         g.paused,
+        // Only big networks can do it.
+        match g.net {
+            Some(Bot::Big(..)) => g.persistent.to_string(),
+            _ => "null".into(),
+        },
         g.waits(),
         &s.order[..4],
         !g.clockwise,
+        g.extra,
+        g.landscapes,
+        map.key,
+        map.top,
+        list(&MAPS, |m| format!("[\"{}\",{}]", m.key, text(m.name))),
         list(s.scoring, |t| text(SCORING[t as usize].name)),
         list(Bits(s.bonus_free as Mask), |b| b.to_string()),
         s.bonus_coins,

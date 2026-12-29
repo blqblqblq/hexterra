@@ -72,6 +72,7 @@ class Pool:
                 self.seen.add(f.name)
         self.stock = self.spread(stock) if stock else None
         self.first = size if stock else 0  # still to come from the stock alone
+        self.wanted = 0  # to replace with others from the stock, without new files
 
     def spread(self, files):
         """Parts of about a file each, endlessly: a few positions of every file,
@@ -94,7 +95,9 @@ class Pool:
     def look(self):
         """Reads new files; runs on a thread of its own."""
         found = False
-        while self.first > 0 and len(self.ready) <= 8:
+        while (self.first > 0 or self.stock and self.wanted > 0) and len(self.ready) <= 8:
+            if self.first <= 0:
+                self.wanted -= 16384
             self.add(next(self.stock))
             found = True
         for f in self.files():
@@ -198,7 +201,7 @@ def missed(net, layout, held):
     """On decisions kept apart: points of lead lost by taking what looks best
     at once, or the best of the first four."""
     lost = torch.zeros(2, device="cuda")
-    for r in held.split(2048):
+    for r in held.split(1024):
         x, options, worth = decisions(layout, r)
         with amp():
             scores = net.chooser(net.before(x), net.lands, options)
@@ -227,7 +230,7 @@ def scored(net, before, x, counts, options, size=512):
         at += total
         scores = torch.empty(total, device=x.device)
         # Those with about as many options together, to leave little empty.
-        for rows in n.argsort().split(64):
+        for rows in n.argsort().split(64 * max(1, 256 // net.shape["dim"]) ** 2):
             m = torch.arange(int(n[rows].max()), device=x.device)[None]
             here = m < n[rows][:, None]
             spot = first[rows][:, None] + m * here
@@ -235,6 +238,47 @@ def scored(net, before, x, counts, options, size=512):
                 scores[spot[here]] = net.chooser(seen[rows], net.lands, some[spot] * here[..., None])[here]
         out.append(scores)
     return torch.cat(out)
+
+
+class Scorer:
+    """Does the same as `scored`, for a few thousand positions at a time. The
+    options are filled up to a few fixed numbers, so that comparing them can be
+    compiled as well, which makes that part almost three times as fast."""
+
+    SHAPES = (12, 1024), (24, 1024), (48, 512), (80, 256), (128, 128)  # options, positions
+
+    def __init__(self, net, size=1024):
+        self.net, self.size = net, size
+        self.before, self.choose = torch.compile(net.before), torch.compile(net.chooser)
+
+    def __call__(self, x, counts, options):
+        seen, n = [], counts.long()
+        for part in x.split(self.size):
+            k = len(part)
+            if k < self.size:
+                part = torch.cat([part, part.new_zeros(self.size - k, part.shape[1])])
+            with amp():
+                seen.append(self.before(part)[:k].clone())
+        seen, first = torch.cat(seen), n.cumsum(0) - n
+        out, least = torch.empty(len(options), device=x.device), 0
+        for most, b in (*self.SHAPES, (int(n.max()), 64)):
+            for rows in ((n > least) & (n <= most)).nonzero()[:, 0].split(b):
+                k = len(rows)
+                if k == 0:
+                    continue
+                full = 2 * k > b and most <= self.SHAPES[-1][0]
+                if full and k < b:
+                    rows = torch.cat([rows, rows[:1].expand(b - k)])
+                m = torch.arange(most, device=x.device)[None]
+                here = m < n[rows][:, None]
+                spot = first[rows][:, None] + m * here
+                some = options[spot] * here[..., None]
+                with amp():
+                    s = (self.choose if full else self.net.chooser)(seen[rows], self.net.lands, some)
+                here, spot = here[:k], spot[:k]
+                out[spot[here]] = s[:k][here]
+            least = max(least, most)
+        return out
 
 
 def look(read, n, layout):
@@ -270,7 +314,7 @@ def judge(net, layout, held):
 
 
 @torch.inference_mode()
-def play(net, layout, exe, rival, helper, setups=60, top=8, seed=1, threads=4, tables=256, own=0):
+def play(net, layout, exe, rival, helper, setups=60, top=8, seed=1, threads=4, tables=256, own=0, more=()):
     """A match on instinct: the network picks from the small one's `top`, or
     from the `own` options that it likes best in one look; 1 is that look alone.
     The rival is the name of a bot or another big network, which then makes its
@@ -278,6 +322,7 @@ def play(net, layout, exe, rival, helper, setups=60, top=8, seed=1, threads=4, t
     other = None if isinstance(rival, str) else rival
     cmd = [exe, "match", "big" if other else rival, "--from", helper, "--setups", setups, "--top", top]
     cmd += ["--seed", seed, "--threads", threads, "--tables", tables, "--look", own]
+    cmd += more
     if other and other.shape["chooses"]:  # both the same way
         cmd += ["--rival-look", own]
     p = subprocess.Popen([str(c) for c in cmd], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
@@ -299,7 +344,7 @@ def play(net, layout, exe, rival, helper, setups=60, top=8, seed=1, threads=4, t
         raw = bytearray(p.stdout.read(n * layout.input))
         x = torch.frombuffer(raw, dtype=torch.uint8).view(n, -1).cuda()
         out = []
-        for part in x.split(4096):
+        for part in x.split(1024):
             with amp():
                 grow = who(part)[..., GROW]
             out.append((grow[:, 0] - grow[:, 1:].mean(1)) * SCALE)
@@ -320,8 +365,13 @@ class Solo:
 
     def __init__(self, process, layout, rivals=()):
         self.rivals = rivals  # as `net` and `before` in `answer`
+        self.looks = 512  # positions at once when comparing options
+        self.few = None  # the same for all but the first rival, if they get fewer questions
+        self.size = self.SIZE
         self.p, self.layout, self.asked = process, layout, queue.Queue(2)
         self.x, self.out, self.at, self.done = None, [], 0, 0
+        self.fast = {}  # a `Scorer` by the number of the network
+        self.spent = [0.0, 0.0, 0.0]  # seconds for judging options, for positions, and for the first rival
         threading.Thread(target=self.listen, daemon=True).start()
 
     def listen(self):
@@ -347,23 +397,30 @@ class Solo:
                 who, *x = x
                 if who:
                     average, before = self.rivals[who - 1]
-                out = scored(average, before, *(y.cuda() for y in x))
-                self.p.stdin.write(out.cpu().numpy().tobytes())
+                size, began = self.few if self.few and who != 1 else self.looks, time.time()
+                x = [y.cuda() for y in x]
+                out = self.fast[who](*x) if who in self.fast else scored(average, before, *x, size)
+                out = out.cpu().numpy().tobytes()
+                self.spent[2 if who == 1 else 0] += time.time() - began
+                self.p.stdin.write(out)
                 self.p.stdin.flush()
                 self.done += len(x[0])
                 return True
             self.x, self.out, self.at = x.cuda(), [], 0
-        part = self.x[self.at : self.at + self.SIZE]
+        began = time.time()
+        part = self.x[self.at : self.at + self.size]
         n = len(part)
-        if n < self.SIZE:  # always the same size, which compiled networks need
-            part = torch.cat([part, part.new_zeros(self.SIZE - n, part.shape[1])])
+        if n < self.size:  # always the same size, which compiled networks need
+            part = torch.cat([part, part.new_zeros(self.size - n, part.shape[1])])
         with amp():
             out = net(part)[:n]
         self.out.append(torch.cat([out[..., GROW] * SCALE, out[..., WIN].softmax(1), out[..., SIZE] * SIZES], 1))
         self.at += n
         self.done += n
         if self.at >= len(self.x):
-            self.p.stdin.write(torch.cat(self.out).float().cpu().numpy().tobytes())
+            out = torch.cat(self.out).float().cpu().numpy().tobytes()
+            self.spent[1] += time.time() - began
+            self.p.stdin.write(out)
             self.p.stdin.flush()
             self.x = None
         return True
@@ -388,7 +445,11 @@ def optimizers(net, kind, rate, decay):
     inner = [p for n, p in net.named_parameters() if n.startswith("blocks") and p.ndim == 2]
     ids = {id(p) for p in inner}
     rest = [p for p in net.parameters() if id(p) not in ids]
-    small = [p for p in rest if p.ndim < 2] + [net.near, net.place]
+    small = [p for p in rest if p.ndim < 2] + [net.place]
+    if net.shape.get("maps"):
+        small += [net.sites.ways, net.sites.over, net.sites.back, net.sites.among]
+    else:
+        small.append(net.near)
     if net.shape["chooses"]:
         small += [net.turn, net.chooser.code.weight, net.chooser.what.weight]
     small_ids = {id(p) for p in small}
@@ -425,6 +486,7 @@ def main():
     a.add_argument("--positions", type=Path, help="folder for the positions (default: in --out)")
     a.add_argument("--teacher-positions", type=Path, help="folder for the teacher's (default: the same)")
     a.add_argument("--stock", type=Path, nargs="*", default=[], help="folders with games of big networks to learn from as well")
+    a.add_argument("--only-stock", action="store_true", help="no games during the training: learns from the stock alone, all of it in turn")
     a.add_argument("--hours", type=float, default=8)
     a.add_argument("--dim", type=int, default=256)
     a.add_argument("--layers", type=int, default=8)
@@ -500,22 +562,29 @@ def main():
         begin = time.time()
         # Another seed after a restart, so that the games are new ones.
         seed = int(begin) % 1_000_000
-        quick = Pool(layout, lessons, "quick", o.pool)
-        more = ["--search", o.search, "--every", o.search_every]
-        run("collect", "--from", o.teacher, "--threads", o.threads, "--keep", o.keep,
-            "--prefix", f"quick{seed:06}", "--seed", seed, *more)
-        while quick.total < o.start:
-            if not quick.look():
-                time.sleep(0.5)
-            quick.take()
-            if players[0].poll() is not None:
-                sys.exit("the games stopped, see games.log")
-        pools = [quick]
+        def begin_with(pool):
+            while pool.total < o.start:
+                if not pool.look():
+                    time.sleep(0.5)
+                pool.take()
+                if any(p.poll() is not None for p in players):
+                    sys.exit("the games stopped, see games.log")
+
+        if not o.only_stock:
+            quick = Pool(layout, lessons, "quick", o.pool)
+            more = ["--search", o.search, "--every", o.search_every]
+            run("collect", "--from", o.teacher, "--threads", o.threads, "--keep", o.keep,
+                "--prefix", f"quick{seed:06}", "--seed", seed, *more)
+            begin_with(quick)
         # The stock: games of big/play.py or other runs, and its own before a pause.
         def own_pool(size, held, kind):
             stock = [f for d in (folder, *o.stock) for f in d.glob(f"solo*.{kind}") if f.stat().st_size]
             return Pool(layout, folder, f"solo{seed:06}", size, held, kind, stock)
 
+        if o.only_stock:
+            quick = own_pool(o.pool, 60_000, "pos")
+            begin_with(quick)
+        pools = [quick]
         if o.solo:
             pools.append(own_pool(o.solo_pool, None, "pos"))
         choices = own_pool(o.choose_pool, 20_000, "look") if o.choose else None
@@ -565,7 +634,7 @@ def main():
             different means that it learns them by heart: then the teacher's
             games, of which there are many more, get a larger share."""
             nonlocal mix
-            held = torch.cat(pools[-1].held) if solo and pools[-1].held else []
+            held = torch.cat(pools[-1].held) if (solo or o.only_stock) and pools[-1].held else []
             if len(held) < 5000:
                 return ""
             learns = pools[-1].batch(len(held))
@@ -586,7 +655,7 @@ def main():
                 elif gap < 0.6 * o.by_heart and worse < 0 and mix < o.solo_mix:
                     mix = min(o.solo_mix, mix + 0.05)
                     gaps.clear()
-            return f"{text}, own games {mix:.0%}"
+            return f"{text}, own games {mix:.0%}" if solo else text
 
         def checkpoint(name):
             save(o.out / name, average, raw=net.state_dict(), step=step, done=done,
@@ -659,6 +728,12 @@ def main():
             if step % 50 == 0:
                 for p in pools + [choices] * bool(choices):
                     p.take()
+                if o.only_stock:
+                    # As many others as it learned from, so that all of the
+                    # stock comes by equally often.
+                    quick.wanted += 50 * o.batch
+                    if choices:
+                        choices.wanted += 50 * o.choose
                 now = time.time()
                 if not math.isfinite(e.item()):
                     sys.exit("the error is no longer a number")

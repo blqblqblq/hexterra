@@ -15,16 +15,17 @@ use super::plan::{plans, Plan};
 use super::search::{pick, study, Budget, Settings};
 use super::train::Play;
 use crate::board::*;
+use crate::data::*;
 use crate::*;
 use std::io::{self, Read, Write};
 use std::path::Path;
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// River hexes never hold anything, so only land is described.
-pub const LANDS: usize = LAND.count_ones() as usize;
+pub const LANDS: usize = MAPS[BASE_MAP as usize].land.count_ones() as usize;
 /// Per land hex three bytes, one plane after the other:
 /// colour + 8 * owner (from this player's seat on; 4 for nobody);
 /// building (0 for none) + 8 if in a town + 16 << owner of a bridge end;
@@ -33,9 +34,78 @@ const PLANES: usize = 3;
 /// Per player the largest area possible with one more building: anywhere in
 /// reach, and on terrain that needs no spade.
 const OUTLOOK: usize = 2;
+/// What came with the extra tiles and the special landscapes, after everything
+/// else so that older networks can leave it out. All zeros in a base game with
+/// the usual turn order. Per player: holds the tenth card, extra carpet range,
+/// has placed the landscape, could place it now, tiles of the town with the
+/// Swarmlings' one. Shared: the round tile for temples (now, next, later); the
+/// tenth card is free, and its coins; the three town tiles left; whether the
+/// tiles are in play, whether the landscapes are, and the clockwise turn order.
+const NEWS_PLAYER: usize = 5;
+const NEWS_SHARED: usize = 11;
+pub const NEWS: usize = 4 * NEWS_PLAYER + NEWS_SHARED;
+/// Bits of the ground: the special landscape is here, or on a river next to it.
+const HERE: u8 = 64;
+const SHORE: u8 = 128;
 /// The planes, every player's home colour (7 for none), the dense inputs, the
-/// outlook of every player.
-pub const INPUT: usize = PLANES * LANDS + 4 + DENSE + 4 * OUTLOOK;
+/// outlook of every player, the news.
+pub const INPUT: usize = input_with(LANDS);
+/// Those sizes are for the original map. Matches and boards take the others as
+/// well.
+pub fn input_on(map: u32) -> usize {
+    if WIDE.load(Ordering::Relaxed) {
+        return input_with(SLOTS) + 4;
+    }
+    input_with(map_of(map).land.count_ones() as usize)
+}
+/// Positions of games on different maps have one size when `WIDE` is set: room
+/// for the most land hexes there are, those left over as empty land, and the
+/// number of the map in 4 bytes after everything else.
+pub static WIDE: AtomicBool = AtomicBool::new(false);
+pub const SLOTS: usize = 80;
+/// The same for `RECORD` and `DECISION`.
+fn record_on(map: u32) -> usize {
+    RECORD - INPUT + input_on(map)
+}
+fn decision_on(map: u32) -> usize {
+    DECISION - INPUT + input_on(map)
+}
+/// The last of the random boards, so many, are only for games to judge by.
+pub const HELD_BOARDS: usize = 2000;
+/// Those for practice and the others, as numbers of maps.
+fn boards_for(judging: bool) -> std::ops::Range<usize> {
+    let (from, to) = (MAPS.len(), MAPS.len() + board_count());
+    let middle = to - HELD_BOARDS.min(board_count() / 2);
+    if judging {
+        middle..to
+    } else {
+        from..middle
+    }
+}
+const fn input_with(lands: usize) -> usize {
+    PLANES * lands + 4 + DENSE + 4 * OUTLOOK + NEWS
+}
+
+/// A map and the format of positions on it, for the Python side.
+pub fn layout(map: u32) -> String {
+    let m = map_of(map);
+    let at = |mask| Bits(mask).map(|h| [row_col(h).0, row_col(h).1]).collect::<Vec<_>>();
+    let ends = m.bridges().iter().map(|&(u, v)| [m.land_index(u), m.land_index(v)]);
+    let color = |h| m.start.iter().position(|c| c >> h & 1 == 1).unwrap();
+    let wide = WIDE.load(Ordering::Relaxed);
+    let slots = if wide { SLOTS } else { m.land.count_ones() as usize };
+    format!(
+        "{{\"input\":{},\"record\":{},\"option\":{OPTION},\"most\":{MOST},\"decision\":{},\
+         \"slots\":{slots},\"map\":{map},\"start\":{:?},\"land\":{:?},\"river\":{:?},\"bridges\":{:?}}}",
+        input_on(map),
+        record_on(map),
+        decision_on(map),
+        Bits(m.land).map(color).collect::<Vec<_>>(),
+        at(m.land),
+        at(m.river),
+        ends.collect::<Vec<_>>()
+    )
+}
 
 /// Targets, in 16 bits each. Points further from here in 64ths: own, the
 /// others' average, each of the others; the chance of winning in 10000ths.
@@ -57,16 +127,21 @@ const CLOSE_LOOK: f32 = 10.0;
 
 /// The inputs for a position as `seat` sees it.
 pub fn encode(s: &State, seat: usize, out: &mut [u8]) {
-    let (planes, rest) = out[..INPUT].split_at_mut(PLANES * LANDS);
-    let (ground, rest2) = planes.split_at_mut(LANDS);
-    let (built, reach) = rest2.split_at_mut(LANDS);
+    let map = s.map();
+    // The number of the map is no room for another hex.
+    let lands = ((out.len() - input_with(0)) / PLANES).min(SLOTS);
+    let (planes, rest) = out.split_at_mut(PLANES * lands);
+    let (ground, rest2) = planes.split_at_mut(lands);
+    let (built, reach) = rest2.split_at_mut(lands);
     let players: [&Player; 4] = std::array::from_fn(|k| &s.players()[(seat + k) % 4]);
     let mut at = [0u8; HEXES];
-    Bits(LAND).enumerate().for_each(|(i, h)| at[h as usize] = i as u8);
+    Bits(map.land).enumerate().for_each(|(i, h)| at[h as usize] = i as u8);
     let index = |h: u8| at[h as usize] as usize;
     for (c, &m) in s.land.iter().enumerate() {
         Bits(m).for_each(|h| ground[index(h)] = c as u8 + 8 * 4);
     }
+    let count = map.land.count_ones() as usize;
+    ground[count..].fill(8 * 4);
     built.fill(0);
     reach.fill(0);
     for (k, p) in players.iter().enumerate() {
@@ -75,7 +150,8 @@ pub fn encode(s: &State, seat: usize, out: &mut [u8]) {
             continue;
         }
         rest[k] = p.def().color;
-        Bits(p.all).for_each(|h| {
+        // A special landscape looks like a dwelling. One on a river is left out.
+        Bits(p.all & map.land).for_each(|h| {
             ground[index(h)] = (ground[index(h)] & 7) + 8 * k as u8;
             built[index(h)] = 1;
         });
@@ -87,12 +163,12 @@ pub fn encode(s: &State, seat: usize, out: &mut [u8]) {
         if p.has_sanctuary() {
             built[index(p.sanctuary)] = 5;
         }
-        Bits(p.towned & LAND).for_each(|h| built[index(h)] |= 8);
+        Bits(p.towned & map.land).for_each(|h| built[index(h)] |= 8);
         Bits(p.reach() & !s.occupied).for_each(|h| reach[index(h)] |= 1 << k);
     }
     for (k, p) in players.iter().enumerate() {
         for &b in &p.bridges[..p.bridge_count as usize] {
-            let (u, v) = BRIDGES[b as usize];
+            let (u, v) = map.links()[b as usize];
             built[index(u)] |= 16 << k;
             built[index(v)] |= 16 << k;
         }
@@ -102,7 +178,8 @@ pub fn encode(s: &State, seat: usize, out: &mut [u8]) {
     for (to, x) in rest[4..].iter_mut().zip(dense) {
         *to = x as u8; // saturates
     }
-    for (p, to) in players.iter().zip(rest[4 + DENSE..].chunks_mut(OUTLOOK)) {
+    let (outlook, news) = rest[4 + DENSE..].split_at_mut(4 * OUTLOOK);
+    for (p, to) in players.iter().zip(outlook.chunks_mut(OUTLOOK)) {
         to.fill(0);
         if p.faction != NONE {
             let free = p.reach() & !s.occupied;
@@ -110,6 +187,55 @@ pub fn encode(s: &State, seat: usize, out: &mut [u8]) {
             to[1] = p.network_with_one_of(free & s.land[p.def().color as usize]) as u8;
         }
     }
+    for p in players.iter().filter(|p| p.has_landscape()) {
+        if map.land >> p.landscape & 1 == 1 {
+            ground[index(p.landscape)] |= HERE;
+        } else {
+            Bits(ADJ[p.landscape as usize] & map.land).for_each(|h| ground[index(h)] |= SHORE);
+        }
+    }
+    let (news, number) = news.split_at_mut(NEWS);
+    write_news(s, seat, news);
+    number.copy_from_slice(&s.map_number().to_le_bytes()[..number.len()]);
+}
+
+/// See `NEWS_PLAYER`.
+fn write_news(s: &State, seat: usize, out: &mut [u8]) {
+    let (each, shared) = out.split_at_mut(4 * NEWS_PLAYER);
+    for (k, to) in each.chunks_mut(NEWS_PLAYER).enumerate() {
+        let i = (seat + k) % 4;
+        let p = &s.players()[i];
+        to.copy_from_slice(&if p.faction == NONE {
+            [0; NEWS_PLAYER]
+        } else {
+            [
+                (p.bonus == BONUS_SHIP_VP) as u8,
+                p.carpet,
+                p.has_landscape() as u8,
+                s.landscape_open(i) as u8,
+                s.ground_tiles(i),
+            ]
+        });
+    }
+    let round = s.round.max(1) as usize - 1;
+    let temples = |from: usize, to: usize| {
+        (from..to.min(s.scoring.len())).any(|r| s.scoring[r] as usize >= BASE_SCORING) as u8
+    };
+    let card = BONUS_SHIP_VP as usize;
+    let towns = &s.towns_left[BASE_TOWNS..];
+    shared.copy_from_slice(&[
+        temples(round, round + 1),
+        temples(round + 1, round + 2),
+        temples(round + 2, 6),
+        (s.bonus_free >> card & 1) as u8,
+        s.bonus_coins[card],
+        towns[0],
+        towns[1],
+        towns[2],
+        s.extra as u8,
+        s.landscapes as u8,
+        !s.pass_order as u8,
+    ]);
 }
 
 /// An option in a decision, for the network to compare all of them in one
@@ -125,16 +251,25 @@ const SPOTS: usize = 4;
 pub const MOST: usize = 12;
 pub const DECISION: usize = INPUT + 2 + MOST * (OPTION + 2);
 
-/// Which move it is, apart from the hexes; 0 for those counted elsewhere.
+/// Which move it is, apart from the hexes; 0 for those counted elsewhere. From
+/// 120 on are those of the extra tiles and the special landscapes: `Chooser` in
+/// `big/model.py` tells older networks what comes closest.
 fn code(m: Move) -> u8 {
     use Move::*;
     match m {
         Burn | Convert(_) | EndTurn => 0,
         PickFaction(f) => 1 + f,
         Place(_) => 15,
+        PickBonus(BONUS_SHIP_VP) => 120,
+        Pass(BONUS_SHIP_VP) => 121,
         PickBonus(b) => 16 + b,
         RiverTown(_) => 25,
         Transform { build, .. } => 26 + build as u8,
+        Landscape(_) => 122,
+        SandstormCamp(_) => 123,
+        LeechCoin => 124,
+        TownPoints => 125,
+        TownCult(c) => 126 + c,
         AdvanceShipping => 28,
         AdvanceDigging => 29,
         Upgrade { to, .. } => 30 + to,
@@ -197,7 +332,7 @@ pub fn describe(s: &State, plan: &Plan, out: &mut [u8]) {
         b.dig,
         b.keys,
         if b.faction == NONE { 0 } else { b.network_size() as u8 },
-        (b.towned & LAND).count_ones() as u8,
+        (b.towned & s.map().land).count_ones() as u8,
         b.passed as u8,
         (plan.after.round != s.round) as u8,
         b.cults[0],
@@ -216,7 +351,7 @@ pub fn describe(s: &State, plan: &Plan, out: &mut [u8]) {
     let mut spots = rest[FACTS + 4..].chunks_mut(2);
     let mut put = |h: u8, what: u8| {
         if let Some(x) = spots.next() {
-            x[0] = 1 + (LAND & ((1 << h) - 1)).count_ones() as u8;
+            x[0] = 1 + s.map().land_index(h) as u8;
             x[1] = what;
         }
     };
@@ -229,10 +364,11 @@ pub fn describe(s: &State, plan: &Plan, out: &mut [u8]) {
             changed |= 1 << y;
         }
     }
-    Bits(changed & LAND).for_each(|h| {
+    Bits(changed & s.map().land).for_each(|h| {
         let kind = match h {
             _ if h == b.stronghold => 4,
             _ if h == b.sanctuary => 5,
+            _ if h == b.landscape => 7,
             _ if b.trading >> h & 1 == 1 => 2,
             _ if b.temples >> h & 1 == 1 => 3,
             _ => (b.all >> h & 1) as u8,
@@ -241,8 +377,12 @@ pub fn describe(s: &State, plan: &Plan, out: &mut [u8]) {
         put(h, color as u8 + 8 * kind);
     });
     for &x in &b.bridges[a.bridge_count as usize..b.bridge_count as usize] {
-        let (u, v) = BRIDGES[x as usize];
+        let (u, v) = s.map().links()[x as usize];
         [u, v].iter().for_each(|&h| put(h, 7 + 8 * 6));
+    }
+    // One on a river: the land around it tells where.
+    if a.landscape != b.landscape && s.map().river >> b.landscape & 1 == 1 {
+        Bits(ADJ[b.landscape as usize] & s.map().land).for_each(|h| put(h, 7 + 8 * 7));
     }
 }
 
@@ -318,6 +458,113 @@ impl Opening {
     }
 }
 
+/// Something new that a player must do once in a practice game, as a network
+/// that does not know what it is worth would hardly try it. All else is free.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Task {
+    /// Take the extra bonus card, the first time it can from this round on.
+    Card(u8),
+    /// Take this town tile for the next town.
+    Town(u8),
+    /// Place the special landscape, as soon as it can from this round on.
+    Landscape(u8),
+}
+#[derive(Clone, Copy)]
+struct Try {
+    seat: usize,
+    task: Task,
+}
+
+impl Try {
+    /// For `share` of the games that have something new.
+    fn draw(cfg: &Config, share: f32, rng: &mut Rng) -> Option<Try> {
+        let tiles = cfg.extra != Extra::default();
+        if !(tiles || cfg.landscapes) || rng.below(1000) as f32 >= 1000.0 * share {
+            return None;
+        }
+        let task = match (tiles, cfg.landscapes) {
+            (true, true) => rng.below(4),
+            (true, false) => rng.below(2),
+            _ => 2,
+        };
+        let task = match task {
+            0 => Task::Card(rng.below(6) as u8),
+            1 => Task::Town((BASE_TOWNS + rng.below(TOWN_COUNT - BASE_TOWNS)) as u8),
+            _ => Task::Landscape(1 + rng.below(5) as u8),
+        };
+        Some(Try { seat: rng.below(4), task })
+    }
+
+    /// Whether this plan of the player in `seat` does what must be done.
+    fn done(&self, p: &Plan) -> bool {
+        match self.task {
+            Task::Card(_) => {
+                let card = [Move::PickBonus(BONUS_SHIP_VP), Move::Pass(BONUS_SHIP_VP)];
+                p.moves().iter().any(|m| card.contains(m))
+            }
+            Task::Town(t) => p.moves().contains(&Move::TakeTown(t)),
+            Task::Landscape(_) => p.after.players()[self.seat].has_landscape(),
+        }
+    }
+
+    /// The plans that remain, or `None` for all of them.
+    fn allowed(&self, s: &State, plans: &[Plan]) -> Option<Vec<usize>> {
+        if s.to_move() != self.seat || !plans.iter().any(|p| self.done(p)) {
+            return None;
+        }
+        // The same kind of choice, made differently. When to pass or found a
+        // town is up to the player.
+        let other = |m: &Move| match self.task {
+            Task::Card(_) => matches!(m, Move::PickBonus(_) | Move::Pass(_)),
+            Task::Town(_) => matches!(m, Move::TakeTown(_)),
+            Task::Landscape(_) => true,
+        };
+        if let Task::Card(from) | Task::Landscape(from) = self.task {
+            if s.round < from {
+                return None;
+            }
+        }
+        let keep = |p: &Plan| self.done(p) || !p.moves().iter().any(other);
+        Some((0..plans.len()).filter(|&k| keep(&plans[k])).collect())
+    }
+}
+
+/// What makes a plan worth comparing always, one of each kind: something that
+/// may be too new for a network to notice in one look.
+const NEW_KINDS: usize = 3;
+fn is_new(kind: usize, s: &State, p: &Plan) -> bool {
+    let has = |f: fn(&Move) -> bool| p.moves().iter().any(f);
+    match kind {
+        0 => {
+            s.extra
+                && has(|m| matches!(m, Move::PickBonus(BONUS_SHIP_VP) | Move::Pass(BONUS_SHIP_VP)))
+        }
+        1 => s.extra && has(|m| matches!(m, Move::TakeTown(t) if *t as usize >= BASE_TOWNS)),
+        _ => s.landscapes && has(|m| matches!(m, Move::Landscape(_) | Move::SandstormCamp(_))),
+    }
+}
+
+/// The games of a mixed practice: a quarter as in the base game, 35% with the
+/// extra tiles, 30% with those and the special landscapes and 10% with only
+/// the landscapes. Whatever they have, 30% go clockwise.
+pub fn mixed(factions: Vec<u8>, rng: &mut Rng) -> Config {
+    let kind = rng.below(100);
+    let extra = if (25..90).contains(&kind) { Extra::ALL } else { Extra::default() };
+    let (landscapes, pass_order) = (kind >= 60, rng.below(100) >= 30);
+    Config { extra, landscapes, pass_order, ..config(factions) }
+}
+
+/// A map for a practice game. Games to judge by are on random boards that come
+/// up in practice and on others that never do, to see whether those are played
+/// as well.
+fn some_map(random: f32, judged: bool, rng: &mut Rng) -> u32 {
+    if rng.below(1000) as f32 >= 1000.0 * random {
+        return rng.below(MAPS.len()) as u32;
+    }
+    let boards = boards_for(judged && rng.below(2) == 0);
+    (boards.start + rng.below(boards.len())) as u32
+}
+
 /// Everything the network learns from one position.
 struct Lesson {
     own: f32,
@@ -333,7 +580,7 @@ struct Lesson {
 
 fn write(s: &State, seat: usize, x: &Lesson, flags: u8, out: &mut Vec<u8>) {
     let start = out.len();
-    out.resize(start + INPUT, 0);
+    out.resize(start + input_on(s.map_number()), 0);
     encode(s, seat, &mut out[start..]);
     out.push(flags);
     let points = |x: f32| ((x * POINT).round() as i16).max(UNKNOWN + 1);
@@ -375,6 +622,25 @@ pub struct Practice {
     /// Share of the big network's own games that begin at or before a position
     /// that turned out very different from what was expected.
     pub again: f32,
+    /// Whether its own games differ in tiles, landscapes and turn order, as in
+    /// `mixed`.
+    pub mix: bool,
+    /// Share of its own games with something new in which a player must try
+    /// that once.
+    pub tries: f32,
+    /// How much of what is learned comes from what really followed rather than
+    /// from a later guess: for each decision in between, this part is left.
+    pub trace: f32,
+    /// Its own games are on all maps in `MAPS`, equally often, and this share
+    /// of them on random boards.
+    pub maps: Option<f32>,
+}
+impl Default for Practice {
+    fn default() -> Self {
+        let (area, keep, openings, again) = (0.0, 1, 0.0, 0.0);
+        let (mix, tries, trace) = (false, 0.0, LAMBDA);
+        Practice { area, keep, openings, again, mix, tries, trace, maps: None }
+    }
 }
 
 /// A position after a move, on the way to becoming a lesson.
@@ -397,10 +663,23 @@ struct Step {
     again: bool,
     /// Moves until the next step.
     gap: i32,
+    /// Something the player had to try lies between the step before and this
+    /// one, so what follows says nothing about how good that one was.
+    cut: bool,
 }
 impl Step {
     fn new(state: State, seat: usize, forced: bool) -> Step {
-        Step { state, seat, found: None, guess: None, forced, surprise: None, again: false, gap: 1 }
+        Step {
+            state,
+            seat,
+            found: None,
+            guess: None,
+            forced,
+            surprise: None,
+            again: false,
+            gap: 1,
+            cut: false,
+        }
     }
     /// Learns only from how the game ended.
     fn real(&self) -> bool {
@@ -440,6 +719,7 @@ fn teach(
     end: &State,
     knows: bool,
     trust: f32,
+    lambda: f32,
     guess_at: &mut impl FnMut(&State) -> [[f32; 2]; 4],
     mut keep: impl FnMut() -> bool,
     flags: u8,
@@ -452,10 +732,11 @@ fn teach(
     let mut target: [[f32; 2]; 4] = std::array::from_fn(|q| [0.0, won(end, q)]);
     let mut guess = target;
     let result = target;
+    let (mut cut, mut free) = (false, true);
     for step in steps.iter().rev() {
         let Step { state, seat, found, guess: said, surprise, .. } = step;
         let (now, seat) = (score(state), *seat);
-        let trace = LAMBDA.powi(step.gap);
+        let trace = lambda.powi(step.gap);
         for q in 0..4 {
             for o in 0..1 + knows as usize {
                 target[q][o] = trace * target[q][o] + (1.0 - trace) * guess[q][o];
@@ -464,6 +745,11 @@ fn teach(
         }
         later = now;
         guess = said.unwrap_or_else(|| guess_at(state));
+        // Nothing is learned here; those before learn from what it was worth.
+        if std::mem::replace(&mut cut, step.cut) {
+            (target, free) = (guess, false);
+            continue;
+        }
         let rest: [usize; 3] = std::array::from_fn(|k| (seat + k + 1) % 4);
         let mean = |x: &dyn Fn(usize) -> f32| rest.iter().map(|&q| x(q)).sum::<f32>() / 3.0;
         let mut goal = target;
@@ -480,8 +766,8 @@ fn teach(
             win: Some(goal[seat][1]),
             each: Some(rest.map(|q| goal[q][0])),
             guess: [guess[seat][0], mean(&|q| guess[q][0])],
-            truth: Some([last[seat] - now[seat], mean(&|q| last[q] - now[q])]),
-            end: Some(ending(end)),
+            truth: free.then(|| [last[seat] - now[seat], mean(&|q| last[q] - now[q])]),
+            end: free.then(|| ending(end)),
         };
         if let Some([own, theirs, win]) = *found {
             x.own += trust * (own - x.own);
@@ -571,11 +857,11 @@ pub fn play_game(
             [own, win]
         })
     };
-    teach(&steps, &s, knows, TRUST, &mut guess, || rng.below(how.keep) == 0, flags, out);
+    teach(&steps, &s, knows, TRUST, how.trace, &mut guess, || rng.below(how.keep) == 0, flags, out);
     for (after, seat, x) in aside {
         write(&after, seat, &x, flags, out);
     }
-    (out.len() - before) / RECORD
+    (out.len() - before) / record_on(s.map_number())
 }
 
 /// 1 before the first moment, 0 after the second.
@@ -627,7 +913,7 @@ pub fn collect(o: &Collect, dir: &Path, prefix: &str) -> io::Result<(usize, usiz
             positions.fetch_add(n, Ordering::Relaxed);
             let mut all = shared.lock().unwrap();
             all.extend(&own);
-            if all.len() >= o.chunk * RECORD {
+            if all.len() >= o.chunk * record_on(config(vec![]).map) {
                 let full = std::mem::take(&mut *all);
                 drop(all);
                 save(&full)?;
@@ -658,6 +944,8 @@ pub struct Contest {
     /// long; 1 to play what comes first. 0 to use the helper.
     pub look: [usize; 2],
     pub rival: Bot,
+    /// Every setup is on another random board, that never came up in practice.
+    pub boards: bool,
     pub setups: usize,
     pub seed: u64,
     pub threads: usize,
@@ -689,7 +977,7 @@ impl Table {
             self.options.push((after, margin(&after, seat)));
             if !after.is_over() {
                 let at = inputs.len();
-                inputs.resize(at + INPUT, 0);
+                inputs.resize(at + input_on(after.map_number()), 0);
                 encode(&after, seat, &mut inputs[at..]);
             }
         }
@@ -701,16 +989,18 @@ impl Table {
 /// number per option, higher for better ones.
 pub const LOOK: u32 = 1 << 30;
 
+/// All positions have the same size.
 fn look_question(asks: &[(&State, &[Plan])], threads: usize) -> Vec<u8> {
+    let input = input_on(asks[0].0.map_number());
     let parts: Vec<[Vec<u8>; 2]> = std::thread::scope(|scope| {
         let handles: Vec<_> = asks
             .chunks(asks.len().div_ceil(threads))
             .map(|part| {
                 scope.spawn(|| {
-                    let mut x = vec![0; part.len() * INPUT];
+                    let mut x = vec![0; part.len() * input];
                     let mut y = vec![0; part.iter().map(|a| a.1.len()).sum::<usize>() * OPTION];
                     let mut each = y.chunks_mut(OPTION);
-                    for ((s, plans), x) in part.iter().zip(x.chunks_mut(INPUT)) {
+                    for ((s, plans), x) in part.iter().zip(x.chunks_mut(input)) {
                         encode(s, s.to_move(), x);
                         plans.iter().zip(&mut each).for_each(|(p, y)| describe(s, p, y));
                     }
@@ -755,9 +1045,15 @@ pub fn contest(
     let deal = |job: usize| {
         let (setup, split) = (job / SPLITS.len(), SPLITS[job % SPLITS.len()]);
         let mut rng = Rng::new(o.seed.wrapping_add(setup as u64));
-        let state = State::new(&config(random_factions(&mut rng)), &mut rng);
+        let mut cfg = config(random_factions(&mut rng));
+        if o.boards {
+            let boards = boards_for(true);
+            cfg.map = (boards.start + setup % boards.len()) as u32;
+        }
+        let state = State::new(&cfg, &mut rng);
         Table { setup, split, state, rng, options: vec![], plans: vec![] }
     };
+    let input = input_on(config(vec![]).map);
     let jobs = o.setups * SPLITS.len();
     let mut next = o.tables.min(jobs);
     let mut tables: Vec<Table> = (0..next).map(deal).collect();
@@ -797,7 +1093,7 @@ pub fn contest(
         }
         let mut grows = [vec![], vec![]];
         for (side, grows) in grows.iter_mut().enumerate() {
-            let n = inputs.iter().map(|x| x[side].len()).sum::<usize>() / INPUT;
+            let n = inputs.iter().map(|x| x[side].len()).sum::<usize>() / input;
             grows.resize(4 * n, 0u8);
             if n > 0 {
                 ask.write_all(&(n as u32 | (side as u32) << 31).to_le_bytes())?;
@@ -897,6 +1193,9 @@ pub struct Solo {
     /// question (see `WHO`). They have two seats in half of the games, and
     /// play after one look.
     pub rivals: usize,
+    /// Network 0 only judges, and the first rival, a fast one, plays. In a
+    /// fifth of the games one or two seats go to the other rivals and these.
+    pub guests: Option<Vec<Arc<Net>>>,
     pub how: Practice,
     pub fade: [Duration; 2],
     pub chunk: usize,
@@ -921,6 +1220,10 @@ struct Game {
     /// Moves made since the last step.
     since: i32,
     opening: Option<Opening>,
+    /// Something new that someone still has to do, and whether it was done since
+    /// the last step.
+    task: Option<Try>,
+    cut: bool,
     /// Whether it began with one.
     forced: bool,
     flags: u8,
@@ -932,11 +1235,21 @@ const ANSWER: usize = 12;
 
 /// Where a question says which network must answer.
 pub const WHO: u32 = 26;
+/// From this number on a small network plays, which needs no question.
+const GUEST: u8 = 64;
 /// By how many points an option is worse for every one that its score in one
 /// look is lower, as in `train.py`.
 const SHARP: f32 = 1.0;
 
 impl Game {
+    /// Before a move is made: is it what someone had to do?
+    fn tried(&mut self, k: usize) {
+        let done = |x: &Try| x.seat == self.state.to_move() && x.done(&self.options[k]);
+        if self.task.as_ref().is_some_and(done) {
+            (self.task, self.cut) = (None, true);
+        }
+    }
+
     /// What happens after every move; `kept` if it has become a step.
     fn moved(&mut self, kept: bool) {
         self.since = if kept { 0 } else { self.since + 1 };
@@ -953,8 +1266,11 @@ impl Game {
         let mut t = Thinker::default();
         t.values = order.iter().map(|&k| SHARP * scores[k]).collect();
         let k = order[t.sample(&mut self.rng, self.temperature, 0.02)];
+        self.tried(k);
         self.state = self.options[k].after;
-        self.options.clear();
+        // Not `clear`: room for the most options it ever had, in thousands of
+        // games, takes gigabytes.
+        self.options = vec![];
         self.moved(false);
     }
 }
@@ -973,11 +1289,19 @@ pub fn solo(
     let deal = |k: usize| {
         let mut rng = Rng::new(o.seed.wrapping_mul(1_000_003).wrapping_add(k as u64));
         let factions = if rng.below(4) == 0 { vec![] } else { random_factions(&mut rng) };
-        let state = State::new(&config(factions), &mut rng);
+        let mut cfg = if o.how.mix { mixed(factions, &mut rng) } else { config(factions) };
+        let judged = k.is_multiple_of(HELD);
+        if let Some(random) = o.how.maps {
+            cfg.map = some_map(random, judged, &mut rng);
+        }
+        let state = State::new(&cfg, &mut rng);
         let opening = Opening::draw(&state, o.how.openings, &mut rng);
+        let task = if judged { None } else { Try::draw(&cfg, o.how.tries, &mut rng) };
         Game {
             state,
             opening,
+            task,
+            cut: false,
             forced: opening.is_some(),
             sets: nudged(
                 Settings::default(),
@@ -985,13 +1309,16 @@ pub fn solo(
                 &mut rng,
             ),
             temperature: [0.3, 1.0, 2.5][rng.below(3)],
-            who: seats(o.rivals, &mut rng),
+            who: match &o.guests {
+                Some(guests) => table_of(o.rivals, guests.len(), &mut rng),
+                None => seats(o.rivals, &mut rng),
+            },
             full: true,
             since: 0,
             rng,
             steps: vec![],
             options: vec![],
-            flags: if k.is_multiple_of(HELD) { JUDGE } else { 0 },
+            flags: if judged { JUDGE } else { 0 },
         }
     };
     let mut games: Vec<Game> = (0..o.tables).map(deal).collect();
@@ -1011,8 +1338,8 @@ pub fn solo(
             let most = o.look + o.extra;
             for who in 0..=o.rivals as u8 {
                 let waits = |g: &Game| {
-                    g.who[g.state.to_move()] == who
-                        && g.options.len() > if g.full { most } else { 1 }
+                    g.options.len() > if g.full { most } else { 1 }
+                        && who == if g.full { 0 } else { g.who[g.state.to_move()] }
                 };
                 let open: Vec<bool> = games.iter().map(waits).collect();
                 let asks: Vec<_> = games.iter().zip(&open).filter(|x| *x.1).collect();
@@ -1044,7 +1371,7 @@ pub fn solo(
             let handles: Vec<_> = parts.map(|part| scope.spawn(|| ask_about(part))).collect();
             handles.into_iter().map(|h| h.join().unwrap()).collect()
         });
-        let n = inputs.iter().map(|x| x.len()).sum::<usize>() / INPUT;
+        let n = inputs.iter().map(|x| x.len()).sum::<usize>() / input_on(BASE_MAP);
         let mut said = vec![0u8; 4 * ANSWER * n];
         if n > 0 {
             ask.write_all(&(n as u32).to_le_bytes())?;
@@ -1061,7 +1388,17 @@ pub fn solo(
             if g.state.is_over() {
                 let keep = || g.rng.below(o.how.keep) == 0;
                 let never = &mut |_: &State| unreachable!();
-                teach(&g.steps, &g.state, true, 0.0, never, keep, g.flags, &mut done[0]);
+                teach(
+                    &g.steps,
+                    &g.state,
+                    true,
+                    0.0,
+                    o.how.trace,
+                    never,
+                    keep,
+                    g.flags,
+                    &mut done[0],
+                );
                 // Games kept apart to judge by must stay apart.
                 if g.flags & JUDGE == 0 && o.how.again > 0.0 {
                     for k in
@@ -1070,8 +1407,14 @@ pub fn solo(
                         let most = EARLIER.div_ceil(o.sparse);
                         let back = if g.rng.below(2) == 0 { 0 } else { g.rng.below(most) };
                         let start = &g.steps[k.saturating_sub(back)];
-                        let step =
-                            Step { surprise: None, again: true, forced: false, gap: 1, ..start.clone() };
+                        let step = Step {
+                            surprise: None,
+                            again: true,
+                            forced: false,
+                            cut: false,
+                            gap: 1,
+                            ..start.clone()
+                        };
                         if waiting.len() < WAITING {
                             waiting.push(step);
                         } else {
@@ -1085,7 +1428,7 @@ pub fn solo(
                 let again = (g.rng.below(1000) as f32) < 1000.0 * o.how.again;
                 if g.flags & JUDGE == 0 && again && !waiting.is_empty() {
                     let step = waiting.swap_remove(g.rng.below(waiting.len()));
-                    (g.state, g.opening, g.forced) = (step.state, None, false);
+                    (g.state, g.opening, g.task, g.forced) = (step.state, None, None, false);
                     g.steps.push(step);
                 }
             }
@@ -1094,7 +1437,8 @@ pub fn solo(
             std::fs::write(dir.join(format!("{prefix}.games")), finished.to_string())?;
             told = Instant::now();
         }
-        for (k, (kind, size)) in [("pos", RECORD), ("look", DECISION)].iter().enumerate() {
+        let sizes = [("pos", record_on(BASE_MAP)), ("look", decision_on(BASE_MAP))];
+        for (k, (kind, size)) in sizes.iter().enumerate() {
             if done[k].len() >= o.chunk * size {
                 let name = format!("{prefix}-{:05}.{kind}", files[k]);
                 let part = dir.join(format!("{name}.part"));
@@ -1119,9 +1463,55 @@ fn seats(rivals: usize, rng: &mut Rng) -> [u8; 4] {
     who
 }
 
+/// The same if the first of them does most of the playing. Small networks have
+/// a number from `GUEST` on.
+fn table_of(rivals: usize, guests: usize, rng: &mut Rng) -> [u8; 4] {
+    let (mut who, others) = ([1; 4], rivals - 1 + guests);
+    if others > 0 && rng.below(5) == 0 {
+        let first = rng.below(4);
+        for seat in [first, (first + rng.below(4)) % 4] {
+            let k = rng.below(others);
+            who[seat] = if k < rivals - 1 { 2 + k as u8 } else { GUEST + (k + 1 - rivals) as u8 };
+        }
+    }
+    who
+}
+
+/// Lists what a judge must look at or the one that plays chooses from; small
+/// networks make their moves at once.
+fn list_for_judge(o: &Solo, guests: &[Arc<Net>], g: &mut Game) {
+    let mut t = Thinker::default();
+    g.options.clear();
+    while !g.state.is_over() {
+        plans(&g.state, &mut t.plans);
+        g.full = g.opening.is_none() && t.plans.len() > 1 && g.rng.below(o.sparse) == 0;
+        let who = g.who[g.state.to_move()];
+        if who >= GUEST && !g.full {
+            let bot = Bot::Net(guests[(who - GUEST) as usize].clone(), Settings::default());
+            t.think(&bot, &g.state, &mut g.rng);
+        }
+        if let Some(allowed) = g.opening.and_then(|x| x.allowed(&g.state, &t.plans)) {
+            t.plans = allowed.iter().map(|&k| t.plans[k]).collect();
+            if who >= GUEST {
+                t.values = allowed.iter().map(|&k| t.values[k]).collect();
+            }
+        }
+        if t.plans.len() > 1 && (g.full || who < GUEST) {
+            g.options = t.plans.clone();
+            return;
+        }
+        let k = if t.plans.len() == 1 { 0 } else { t.sample(&mut g.rng, g.temperature, 0.02) };
+        g.state = t.plans[k].after;
+        g.moved(false);
+    }
+}
+
 /// Lists the mover's options: all of them if the big network makes the
 /// shortlist itself, otherwise the small one's.
 fn list(o: &Solo, g: &mut Game, own: bool) {
+    if let (Some(guests), true) = (&o.guests, own) {
+        return list_for_judge(o, guests, g);
+    }
     // Often two in a row, to notice surprises, and always in a forced opening.
     g.full = !own
         || g.who[g.state.to_move()] == 0
@@ -1137,6 +1527,7 @@ fn list(o: &Solo, g: &mut Game, own: bool) {
         t.think(&Bot::Net(o.helper.clone(), g.sets[seat]), &g.state, &mut g.rng);
     }
     let allowed = g.opening.and_then(|x| x.allowed(&g.state, &t.plans));
+    let allowed = allowed.or_else(|| g.task.and_then(|x| x.allowed(&g.state, &t.plans)));
     let allowed = allowed.unwrap_or_else(|| (0..t.plans.len()).collect());
     g.options = allowed.iter().map(|&k| t.plans[k]).collect();
     if !own {
@@ -1146,21 +1537,39 @@ fn list(o: &Solo, g: &mut Game, own: bool) {
 }
 
 /// Keeps the best options and a few others at random. In round 1 a stronghold
-/// is always among them: too important to be left to an old habit.
+/// is always among them: too important to be left to an old habit. So are the
+/// extra tiles and the special landscape.
 fn shorten(g: &mut Game, values: &[f32], top: usize, extra: usize) {
     let mut order = ranked(values);
     for k in top..order.len().min(top + extra) {
         let other = k + g.rng.below(order.len() - k);
         order.swap(k, other);
     }
-    let more = order.split_off(order.len().min(top + extra));
+    let mut more = order.split_off(order.len().min(top + extra));
     let (s, seat) = (&g.state, g.state.to_move());
     if s.round == 1 && s.players()[seat].faction != NONE && !s.players()[seat].has_stronghold() {
         let builds = |k: &usize| g.options[*k].after.players()[seat].has_stronghold();
         if !order.iter().any(builds) {
             order.extend(
-                more.into_iter().filter(builds).max_by(|&a, &b| values[a].total_cmp(&values[b])),
+                more.iter()
+                    .copied()
+                    .filter(builds)
+                    .max_by(|&a, &b| values[a].total_cmp(&values[b])),
             );
+        }
+    }
+    if s.extra || s.landscapes {
+        more.retain(|k| !order.contains(k));
+        for kind in 0..NEW_KINDS {
+            let new = |k: &usize| is_new(kind, s, &g.options[*k]);
+            if !order.iter().any(new) {
+                order.extend(
+                    more.iter()
+                        .copied()
+                        .filter(new)
+                        .max_by(|&a, &b| values[a].total_cmp(&values[b])),
+                );
+            }
         }
     }
     g.options = order.iter().map(|&k| g.options[k]).collect();
@@ -1172,7 +1581,7 @@ fn ask_about(games: &[Game]) -> Vec<u8> {
     for g in games {
         for p in g.options.iter().filter(|p| !p.after.is_over()) {
             let at = inputs.len();
-            inputs.resize(at + INPUT, 0);
+            inputs.resize(at + input_on(g.state.map_number()), 0);
             encode(&p.after, g.state.to_move(), &mut inputs[at..]);
         }
     }
@@ -1220,13 +1629,15 @@ fn decide<'a>(g: &mut Game, said: &mut impl Iterator<Item = &'a [f32]>, out: &mu
         }
     }
     let k = t.sample(&mut g.rng, g.temperature, 0.02);
+    g.tried(k);
     g.state = g.options[k].after;
     if let Some(last) = g.steps.last_mut() {
         last.gap = g.since + 1;
     }
     let goes_on = !g.state.is_over();
     if goes_on {
-        g.steps.push(Step { guess: Some(guesses[k]), ..Step::new(g.state, seat, g.forced) });
+        let cut = std::mem::take(&mut g.cut);
+        g.steps.push(Step { guess: Some(guesses[k]), cut, ..Step::new(g.state, seat, g.forced) });
     }
     g.moved(goes_on);
 }
@@ -1234,8 +1645,8 @@ fn decide<'a>(g: &mut Game, said: &mut impl Iterator<Item = &'a [f32]>, out: &mu
 /// Adds a decision to `out`, for learning to compare options in one look.
 fn remember(s: &State, options: &[Plan], values: &[f32], flags: u8, out: &mut Vec<u8>) {
     let start = out.len();
-    out.resize(start + DECISION, 0);
-    let (x, rest) = out[start..].split_at_mut(INPUT);
+    out.resize(start + decision_on(s.map_number()), 0);
+    let (x, rest) = out[start..].split_at_mut(input_on(s.map_number()));
     encode(s, s.to_move(), x);
     let n = options.len().min(MOST);
     rest[0] = flags;
@@ -1246,6 +1657,282 @@ fn remember(s: &State, options: &[Plan], values: &[f32], flags: u8, out: &mut Ve
         let v = if k < n { ((values[k] * POINT).round() as i16).max(UNKNOWN + 1) } else { UNKNOWN };
         to.copy_from_slice(&v.to_le_bytes());
     }
+}
+
+/// Lets a big network tell what it would do in many different games, for a
+/// smaller transformer to copy. Only a few positions are taken from each, or
+/// those games would be learned by heart.
+pub struct Imitate {
+    /// They play the first kind of games, on the processor.
+    pub helpers: Vec<Arc<Net>>,
+    pub helped: usize,
+    /// The copy plays the others itself, from this moment on, as network 1.
+    /// So it learns what to do in positions that its own mistakes lead to.
+    pub own: usize,
+    pub own_from: Duration,
+    /// One decision in so many is asked about, for either kind.
+    pub every: [usize; 2],
+    /// Options are worth what network 0 thinks of the positions they lead to,
+    /// not what it thinks of them in one look. That only makes the shortlist.
+    pub full: bool,
+    pub openings: f32,
+    pub chunk: usize,
+    pub seed: u64,
+    pub threads: usize,
+}
+
+struct Sketch {
+    state: State,
+    rng: Rng,
+    /// The helper that plays; none for the copy itself.
+    helper: Option<usize>,
+    temperature: f32,
+    opening: Option<Opening>,
+    flags: u8,
+    /// What there is to choose from, if it is worth a question.
+    plans: Vec<Plan>,
+    /// What was chosen.
+    chosen: usize,
+    asked: bool,
+}
+
+/// Plays until the other end stops answering. Saves decisions and positions
+/// like `solo`, but with only what network 0 thinks of them: games of helpers
+/// in the first folder, those of the copy in the second.
+pub fn imitate(
+    o: &Imitate,
+    dirs: [&Path; 2],
+    prefix: &str,
+    ask: &mut impl Write,
+    answer: &mut impl Read,
+) -> io::Result<()> {
+    for dir in dirs {
+        std::fs::create_dir_all(dir)?;
+    }
+    let start = Instant::now();
+    let next = AtomicU64::new(0);
+    let deal = |own: bool| {
+        let k = next.fetch_add(1, Ordering::Relaxed);
+        let mut rng = Rng::new(o.seed.wrapping_mul(1_000_003).wrapping_add(k));
+        let factions = if rng.below(4) == 0 { vec![] } else { random_factions(&mut rng) };
+        let state = State::new(&config(factions), &mut rng);
+        Sketch {
+            opening: Opening::draw(&state, o.openings, &mut rng),
+            state,
+            helper: (!own).then(|| rng.below(o.helpers.len())),
+            temperature: [0.3, 1.0, 2.5][rng.below(3)],
+            rng,
+            flags: if k.is_multiple_of(HELD as u64) { JUDGE } else { 0 },
+            plans: vec![],
+            chosen: 0,
+            asked: false,
+        }
+    };
+    let mut games: Vec<Sketch> = (0..o.helped).map(|_| deal(false)).collect();
+    let (mut files, mut done) = ([[0; 2]; 2], [[vec![], vec![]], [vec![], vec![]]]);
+    let mut told = Instant::now();
+    loop {
+        if games.len() == o.helped && start.elapsed() >= o.own_from {
+            games.extend((0..o.own).map(|_| deal(true)));
+        }
+        // To the next question.
+        let share = games.len().div_ceil(8 * o.threads).max(1);
+        let parts = std::sync::Mutex::new(games.chunks_mut(share));
+        std::thread::scope(|scope| {
+            for _ in 0..o.threads {
+                scope.spawn(|| {
+                    let mut t = Thinker::default();
+                    loop {
+                        let Some(part) = parts.lock().unwrap().next() else { break };
+                        for g in part {
+                            while !go_on(o, g, &mut t) {
+                                *g = deal(g.helper.is_none());
+                            }
+                        }
+                    }
+                });
+            }
+        });
+        let mut look = |games: &[&mut Sketch], who: u8| -> io::Result<Vec<Vec<f32>>> {
+            let asks: Vec<_> = games.iter().map(|g| (&g.state, &g.plans[..])).collect();
+            if asks.is_empty() {
+                return Ok(vec![]);
+            }
+            let mut question = look_question(&asks, o.threads);
+            question[3] |= who << (WHO - 24);
+            ask.write_all(&question)?;
+            ask.flush()?;
+            look_answer(&asks, answer)
+        };
+        let mut own: Vec<&mut Sketch> = games.iter_mut().filter(|g| g.helper.is_none()).collect();
+        let said = look(&own, 1)?;
+        for (g, scores) in own.iter_mut().zip(said) {
+            let mut order = ranked(&scores);
+            order.truncate(5);
+            let mut t = Thinker::default();
+            t.values = order.iter().map(|&k| SHARP * scores[k]).collect();
+            g.chosen = order[t.sample(&mut g.rng, g.temperature, 0.02)];
+        }
+        let mut asked: Vec<&mut Sketch> = games.iter_mut().filter(|g| g.asked).collect();
+        let said = look(&asked, 0)?;
+        let mut lists = vec![];
+        for (g, scores) in asked.iter_mut().zip(said) {
+            // The best, and some of the others at random.
+            let mut order = ranked(&scores);
+            for k in 8..order.len().min(MOST) {
+                let other = k + g.rng.below(order.len() - k);
+                order.swap(k, other);
+            }
+            order.truncate(MOST);
+            if o.full {
+                // The one that was played as well, instead of the last.
+                if !order.contains(&g.chosen) {
+                    *order.last_mut().unwrap() = g.chosen;
+                }
+                lists.push(order);
+                continue;
+            }
+            let some: Vec<Plan> = order.iter().map(|&k| g.plans[k]).collect();
+            let values: Vec<f32> = order.iter().map(|&k| SHARP * scores[k]).collect();
+            let out = &mut done[g.helper.is_none() as usize][1];
+            remember(&g.state, &some, &values, g.flags, out);
+        }
+        if o.full && !asked.is_empty() {
+            let afters = |g: &Sketch, order: &[usize]| -> Vec<State> {
+                order.iter().map(|&k| g.plans[k].after).filter(|s| !s.is_over()).collect()
+            };
+            let mut inputs = vec![];
+            for (g, order) in asked.iter().zip(&lists) {
+                for s in afters(g, order) {
+                    let at = inputs.len();
+                    inputs.resize(at + INPUT, 0);
+                    encode(&s, g.state.to_move(), &mut inputs[at..]);
+                }
+            }
+            let mut said = vec![0u8; 4 * ANSWER * (inputs.len() / INPUT)];
+            if !inputs.is_empty() {
+                ask.write_all(&((inputs.len() / INPUT) as u32).to_le_bytes())?;
+                ask.write_all(&inputs)?;
+                ask.flush()?;
+                answer.read_exact(&mut said)?;
+            }
+            let said: Vec<f32> =
+                said.as_chunks().0.iter().map(|&b| f32::from_le_bytes(b)).collect();
+            let mut said = said.chunks(ANSWER);
+            for (g, order) in asked.iter().zip(&lists) {
+                let seat = g.state.to_move();
+                let some: Vec<Plan> = order.iter().map(|&k| g.plans[k]).collect();
+                let own = g.helper.is_none() as usize;
+                let mut values = vec![];
+                for (&k, p) in order.iter().zip(&some) {
+                    let mut grow = 0.0;
+                    if !p.after.is_over() {
+                        let x = said.next().unwrap();
+                        grow = x[0] - (x[1] + x[2] + x[3]) / 3.0;
+                        if k == g.chosen {
+                            write(&p.after, seat, &judged(x), g.flags, &mut done[own][0]);
+                        }
+                    }
+                    values.push(margin(&p.after, seat) + grow);
+                }
+                remember(&g.state, &some, &values, g.flags, &mut done[own][1]);
+            }
+            asked.clear();
+        }
+        // And what it thinks of the position after the move that was chosen.
+        let after = |g: &Sketch| (g.plans[g.chosen].after, g.state.to_move());
+        asked.retain(|g| !after(g).0.is_over());
+        let mut inputs = vec![0; asked.len() * INPUT];
+        for (g, x) in asked.iter().zip(inputs.chunks_mut(INPUT)) {
+            let (s, seat) = after(g);
+            encode(&s, seat, x);
+        }
+        let mut said = vec![0u8; 4 * ANSWER * asked.len()];
+        if !asked.is_empty() {
+            ask.write_all(&(asked.len() as u32).to_le_bytes())?;
+            ask.write_all(&inputs)?;
+            ask.flush()?;
+            answer.read_exact(&mut said)?;
+        }
+        let said: Vec<f32> = said.as_chunks().0.iter().map(|&b| f32::from_le_bytes(b)).collect();
+        for (g, x) in asked.iter().zip(said.chunks(ANSWER)) {
+            let (s, seat) = after(g);
+            write(&s, seat, &judged(x), g.flags, &mut done[g.helper.is_none() as usize][0]);
+        }
+        for g in &mut games {
+            g.state = g.plans[g.chosen].after;
+        }
+        if told.elapsed().as_secs() >= 10 {
+            let n = next.load(Ordering::Relaxed);
+            std::fs::write(dirs[0].join(format!("{prefix}.games")), n.to_string())?;
+            told = Instant::now();
+        }
+        for ((dir, files), done) in dirs.iter().zip(&mut files).zip(&mut done) {
+            for (k, (kind, size)) in [("pos", RECORD), ("look", DECISION)].iter().enumerate() {
+                if done[k].len() >= o.chunk * size {
+                    let name = format!("{prefix}-{:05}.{kind}", files[k]);
+                    let part = dir.join(format!("{name}.part"));
+                    std::fs::write(&part, &done[k])?;
+                    std::fs::rename(part, dir.join(name))?;
+                    done[k].clear();
+                    files[k] += 1;
+                }
+            }
+        }
+    }
+}
+
+/// What a network answered about a position, as something to learn.
+fn judged(x: &[f32]) -> Lesson {
+    let others = (x[1] + x[2] + x[3]) / 3.0;
+    Lesson {
+        own: x[0],
+        others,
+        win: Some(x[4]),
+        each: Some([x[1], x[2], x[3]]),
+        guess: [x[0], others],
+        truth: None,
+        end: None,
+    }
+}
+
+/// Plays up to a decision that has a question, or returns false at the end.
+fn go_on(o: &Imitate, g: &mut Sketch, t: &mut Thinker) -> bool {
+    while !g.state.is_over() {
+        if g.opening.is_some_and(|x| x.over(&g.state)) {
+            g.opening = None;
+        }
+        match g.helper {
+            Some(k) => {
+                let bot = Bot::Net(o.helpers[k].clone(), Settings::default());
+                t.think(&bot, &g.state, &mut g.rng);
+            }
+            None => plans(&g.state, &mut t.plans),
+        }
+        // Forced moves are not something to ask about: it would prefer others.
+        let free = g.opening.and_then(|x| x.allowed(&g.state, &t.plans));
+        let forced = free.is_some();
+        if let Some(allowed) = free {
+            t.plans = allowed.iter().map(|&k| t.plans[k]).collect();
+            if g.helper.is_some() {
+                t.values = allowed.iter().map(|&k| t.values[k]).collect();
+            }
+        }
+        if t.plans.len() == 1 {
+            g.state = t.plans[0].after;
+            continue;
+        }
+        g.asked = !forced && g.rng.below(o.every[g.helper.is_none() as usize]) == 0;
+        if g.helper.is_some() {
+            g.chosen = t.sample(&mut g.rng, g.temperature, 0.02);
+        }
+        if g.asked || g.helper.is_none() {
+            g.plans.clone_from(&t.plans);
+            return true;
+        }
+        g.state = t.plans[g.chosen].after;
+    }
+    false
 }
 
 /// Lets the big network judge positions for a small one to copy, in a file for
@@ -1351,7 +2038,13 @@ type Ask = Box<dyn FnMut(&[u8], usize) -> io::Result<Vec<u8>> + Send>;
 pub struct Big {
     pub helper: Option<Arc<Net>>,
     ask: Mutex<Ask>,
+    /// Maps the other end knows about, one bit each. For another map than the
+    /// original it adapts the network, see `moved` in `big/model.py`.
+    told: AtomicU64,
 }
+
+/// Where the number of the map goes in the number that starts a question.
+const MAP_SHIFT: u32 = 26;
 
 impl Big {
     /// Starts `big/serve.py` with a saved network, and waits until it answers.
@@ -1361,7 +2054,8 @@ impl Big {
             return Err(format!("{path}: no such file"));
         }
         let mut serve = Command::new("big/.venv/Scripts/python.exe");
-        serve.args(["big/serve.py", path]);
+        // With the format of a position, so that both ends agree on it.
+        serve.args(["big/serve.py", path, "--layout", &layout(BASE_MAP)]);
         if helper.is_none() {
             serve.arg("--own");
         }
@@ -1387,7 +2081,7 @@ impl Big {
         helper: Option<Arc<Net>>,
         ask: impl FnMut(&[u8], usize) -> io::Result<Vec<u8>> + Send + 'static,
     ) -> Big {
-        Big { helper, ask: Mutex::new(Box::new(ask)) }
+        Big { helper, ask: Mutex::new(Box::new(ask)), told: AtomicU64::new(1 << BASE_MAP) }
     }
 
     /// The points every seat still gets after each position, as the network
@@ -1399,13 +2093,15 @@ impl Big {
         if open.is_empty() {
             return all;
         }
-        let mut question = vec![0; 4 + open.len() * INPUT];
+        let map = asks[0].0.map_number();
+        let input = input_on(map);
+        let mut question = vec![0; 4 + open.len() * input];
         question[..4].copy_from_slice(&(open.len() as u32).to_le_bytes());
-        for (&k, out) in open.iter().zip(question[4..].chunks_mut(INPUT)) {
+        for (&k, out) in open.iter().zip(question[4..].chunks_mut(input)) {
             let (s, seat) = asks[k];
             encode(s, seat, out);
         }
-        let out = self.answer(&question, 16 * open.len());
+        let out = self.answer(map, question, 16 * open.len());
         for (o, k) in out.as_chunks::<16>().0.iter().zip(open) {
             let o = o.as_chunks().0;
             all[k] = std::array::from_fn(|i| f32::from_le_bytes(o[(i + 4 - asks[k].1) % 4]));
@@ -1421,11 +2117,97 @@ impl Big {
             return vec![];
         }
         let size = 4 * asks.iter().map(|a| a.1.len()).sum::<usize>();
-        let out = self.answer(&look_question(asks, threads), size);
+        let map = asks[0].0.map_number();
+        let out = self.answer(map, look_question(asks, threads), size);
         look_answer(asks, &mut &out[..]).expect("an answer of the right size")
     }
 
-    fn answer(&self, question: &[u8], size: usize) -> Vec<u8> {
-        (self.ask.lock().unwrap())(question, size).expect("the big network stopped")
+    /// A question about no positions tells what a map looks like.
+    fn answer(&self, map: u32, mut question: Vec<u8>, size: usize) -> Vec<u8> {
+        let mut ask = self.ask.lock().unwrap();
+        assert!((map as usize) < MAPS.len());
+        let mark = map << MAP_SHIFT;
+        if self.told.fetch_or(1 << map, Ordering::Relaxed) >> map & 1 == 0 {
+            let about = layout(map);
+            let mut news = mark.to_le_bytes().to_vec();
+            news.extend((about.len() as u32).to_le_bytes());
+            news.extend(about.as_bytes());
+            ask(&news, 4).expect("the big network stopped");
+        }
+        question[3] |= (mark >> 24) as u8;
+        ask(&question, size).expect("the big network stopped")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What must be tried is done once and by the right player, and then the
+    /// game is free again. Every kind of game comes up about as often as meant.
+    #[test]
+    fn new_things_are_tried() {
+        let (mut rng, mut t) = (Rng::new(5), Thinker::default());
+        let (mut kinds, mut tried, mut asked) = ([0; 4], [0; 3], [0; 3]);
+        for _ in 0..600 {
+            let cfg = mixed(random_factions(&mut rng), &mut rng);
+            kinds[(cfg.extra == Extra::ALL) as usize + 2 * cfg.landscapes as usize] += 1;
+            let Some(task) = Try::draw(&cfg, 1.0, &mut rng) else {
+                assert!(cfg.extra != Extra::ALL && !cfg.landscapes);
+                continue;
+            };
+            let kind = match task.task {
+                Task::Card(_) => 0,
+                Task::Town(_) => 1,
+                Task::Landscape(_) => 2,
+            };
+            asked[kind] += 1;
+            let mut s = State::new(&cfg, &mut rng);
+            while !s.is_over() {
+                plans(&s, &mut t.plans);
+                if let Some(some) = task.allowed(&s, &t.plans) {
+                    assert!(!some.is_empty() && s.to_move() == task.seat);
+                    t.plans = some.iter().map(|&k| t.plans[k]).collect();
+                    // With the card or the town a choice of the other kind is
+                    // all that goes.
+                    assert!(kind != 2 || t.plans.iter().all(|p| task.done(p)));
+                }
+                let plan = t.plans[rng.below(t.plans.len())];
+                if task.seat == s.to_move() && task.done(&plan) {
+                    tried[kind] += 1;
+                    break;
+                }
+                s = plan.after;
+            }
+        }
+        // None, tiles, landscapes, both.
+        for (n, want) in kinds.iter().zip([150, 210, 60, 180]) {
+            assert!((*n as i32 - want).abs() < 50, "{kinds:?}");
+        }
+        assert!(
+            tried[0] * 10 > asked[0] * 5 && tried[2] * 10 > asked[2] * 5,
+            "{tried:?} {asked:?}"
+        );
+    }
+
+    /// Before something that had to be tried nothing is learned from what came
+    /// of it: the target is what the network thought.
+    #[test]
+    fn tries_are_not_blamed_on_earlier_moves() {
+        let mut rng = Rng::new(2);
+        let start = State::new(&config(random_factions(&mut rng)), &mut rng);
+        let mut end = start;
+        end.player_mut(0).vp += 40;
+        let step =
+            |x: f32, cut| Step { guess: Some([[x, 0.25]; 4]), cut, ..Step::new(start, 0, false) };
+        let learned = |cut: bool| -> Vec<f32> {
+            let steps = [step(7.0, false), step(9.0, false), step(30.0, cut)];
+            let (mut out, never) = (vec![], &mut |_: &State| unreachable!());
+            teach(&steps, &end, true, 0.0, 1.0, never, || true, 0, &mut out);
+            let word = |r: &[u8]| i16::from_le_bytes([r[INPUT + 1], r[INPUT + 2]]) as f32 / POINT;
+            out.chunks(RECORD).map(word).collect()
+        };
+        assert_eq!(learned(false), [40.0; 3]);
+        assert_eq!(learned(true), [40.0, 9.0]);
     }
 }
