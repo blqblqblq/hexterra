@@ -266,7 +266,8 @@ impl Shared {
 }
 
 impl Game {
-    /// `clockwise` is the turn order of games saved before 28 December 2026.
+    /// `clockwise` is the turn order of games saved before 28 December 2026,
+    /// `loose` the rule for the second spade of those before the 30th.
     fn new(
         seed: u64,
         human: usize,
@@ -275,13 +276,22 @@ impl Game {
         extra: bool,
         landscapes: bool,
         map: u32,
+        loose: bool,
         net: Option<Bot>,
     ) -> Game {
         let mut rng = Rng::new(seed);
         let factions = if choose { vec![] } else { random_factions(&mut rng) };
         let pass_order = !clockwise;
         let tiles = if extra { Extra::ALL } else { Extra::default() };
-        let cfg = Config { factions, pass_order, extra: tiles, landscapes, map, ..Config::new(4) };
+        let cfg = Config {
+            factions,
+            pass_order,
+            extra: tiles,
+            landscapes,
+            map,
+            loose_spades: loose,
+            ..Config::new(4)
+        };
         let state = State::new(&cfg, &mut rng);
         let (history, log, steps) = (vec![], vec![], vec![]);
         let (decision, paused, go) = (None, false, false);
@@ -335,9 +345,9 @@ impl Game {
             Some((_, rest)) => find_map(rest.split('"').next()?)?,
             None => BASE_MAP,
         };
-        for choose in [false, true] {
-            let mut game =
-                Game::new(seed, human, choose, clockwise, extra, lands, map, net.clone());
+        for (loose, choose) in [(false, false), (false, true), (true, false), (true, true)] {
+            let net = net.clone();
+            let mut game = Game::new(seed, human, choose, clockwise, extra, lands, map, loose, net);
             let all = steps.iter().filter(|s| s.0 < s.1).all(|&(from, to)| {
                 let (mut s, mut moves) = (game.state, vec![]);
                 for text in log.get(from..to).unwrap_or(&[]) {
@@ -595,7 +605,9 @@ fn run() -> Result<(), String> {
         TcpListener::bind(("127.0.0.1", port)).map_err(|e| format!("port {port}: {e}"))?;
     let net = bot.mind().is_some().then(|| bot.clone());
     let game = match saved {
-        None => Game::new(clock() % 1_000_000_000, 0, true, false, extra, landscapes, map, net),
+        None => {
+            Game::new(clock() % 1_000_000_000, 0, true, false, extra, landscapes, map, false, net)
+        }
         Some(path) => {
             let text = std::fs::read_to_string(&path).map_err(|e| format!("{path}: {e}"))?;
             Game::open(&text, net).ok_or(format!("{path}: not a saved game"))?
@@ -812,7 +824,8 @@ fn answer(stream: TcpStream, shared: &Arc<Shared>, port: u16) -> std::io::Result
                         let (version, paused) = (game.version + 1, game.paused);
                         let persistent = game.persistent;
                         let net = game.net.take();
-                        let new = Game::new(seed, seat, choose, clockwise, extra, lands, map, net);
+                        let new =
+                            Game::new(seed, seat, choose, clockwise, extra, lands, map, false, net);
                         *game = Game { version, paused, persistent, ..new };
                     }
                 }
@@ -1008,6 +1021,9 @@ fn question(s: &State) -> String {
                 0 => "A neighbour built next to your Trading Camp".into(),
                 g => format!("A neighbour built. Gain {g} power for {} VP?", g - 1),
             }
+        }
+        Some(Pending::Spades { count, build: false, extra: true, .. }) => {
+            format!("Use what is left on another hex, without a dwelling ({count} left)")
         }
         Some(Pending::Spades { count, .. }) => format!("Use your spades ({count} left)"),
         Some(Pending::MayBuild { hex, .. }) => format!("Build on {}?", s.map().hex_name(hex)),

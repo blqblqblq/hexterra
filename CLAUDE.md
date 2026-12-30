@@ -128,6 +128,15 @@ player is 0, 1 (passed, old games), or 2 to 5 (passed first to fourth); only
 networks trained with `--order` see the difference. Saved games of the board
 without `passOrder` open with the old order.
 
+## The second spade (changed 30 Dec 2026, the user)
+With two spades from one action, the second hex only gets the spade that is left: no
+bought ones, no dwelling, as in the rulebook. One action also builds only one thing, a
+dwelling or the landscape. Halflings still choose which hex of their stronghold's three
+spades gets the dwelling. `Config::loose_spades` is the old way, for old saved games and
+for games of Snellman's site, which allows it. All games and matches up to and including
+big6 have the old rule (`big-maps.exe` and `big-human.exe` too). It hardly matters:
+small-maps did what is now forbidden in 1% of its games, 6% with landscapes.
+
 ## Extra tiles (29 Dec 2026)
 `Config::extra`, `--extra-tiles` or the box for a new game on the board: three
 town tiles, a bonus card and a round tile from the small expansions, as on

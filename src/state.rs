@@ -48,6 +48,10 @@ pub struct Config {
     pub landscapes: bool,
     /// The number of the map, for `map_of`.
     pub map: u32,
+    /// As on Snellman's site, and here before 30 December 2026: with two
+    /// spades, the second hex may also get bought ones and a dwelling. The
+    /// rulebook allows neither. Only for games that were played like that.
+    pub loose_spades: bool,
 }
 
 impl Config {
@@ -60,6 +64,7 @@ impl Config {
             extra: Extra::default(),
             landscapes: false,
             map: BASE_MAP,
+            loose_spades: false,
         }
     }
 }
@@ -132,7 +137,12 @@ pub enum Pending {
     Spades {
         player: u8,
         count: u8,
+        /// Whether a dwelling may still be built with these spades. Not on the
+        /// second hex of an action, nor after placing the special landscape.
+        /// Halflings choose which of their hexes gets it.
         build: bool,
+        /// In an action, so more spades can be bought, but only for the first
+        /// hex: as long as `build` holds.
         extra: bool,
         /// Dwelling already built with these spades, or `NONE`. Terraforming
         /// comes before building, so it does not extend their reach.
@@ -648,6 +658,7 @@ pub struct State {
     /// Whether tiles of the small expansions are in play.
     pub extra: bool,
     pub landscapes: bool,
+    pub loose_spades: bool,
     /// A special landscape was placed in this turn: leftover spades of the
     /// same action cannot start from it.
     landed: bool,
@@ -711,6 +722,7 @@ impl State {
             convert_after: cfg.convert_after_action,
             extra: towns || card || round,
             landscapes: cfg.landscapes,
+            loose_spades: cfg.loose_spades,
             landed: false,
             town_marks: [NONE; 4],
             order: [0, 1, 2, 3, 4],
@@ -1098,7 +1110,8 @@ impl State {
     /// River hexes for the Mermaids' Coral Reef.
     #[inline(always)]
     fn reef_sites(&self, i: usize, fresh: u8) -> Mask {
-        if self.seats[i].is(MERMAIDS) && self.landscape_open(i) {
+        let place = fresh == NONE || self.loose_spades;
+        if self.seats[i].is(MERMAIDS) && place && self.landscape_open(i) {
             dilate(self.digger(i, fresh).all) & self.map().river & !self.occupied
         } else {
             0
@@ -1448,11 +1461,14 @@ impl State {
         let p = &self.seats[i];
         let def = p.def();
         let home = def.color;
+        let extra = extra && (build || self.loose_spades);
         let build = build && p.dwellings().count_ones() < MAX_DWELLINGS;
         let (dw, dc) = def.cost[0];
         let darkling = p.is(DARKLINGS);
         let unit = 3 - p.dig;
-        let place = !p.is(MERMAIDS) && self.landscape_open(i);
+        // One action builds one thing: a dwelling or the special landscape.
+        let built = matches!(self.pending(), Some(Pending::Spades { fresh, .. }) if fresh != NONE);
+        let place = !p.is(MERMAIDS) && (!built || self.loose_spades) && self.landscape_open(i);
 
         // `off`: a spade less from two on, next to the Halflings' Driller.
         let mut emit = |hexes: Mask, workers: u8, priests: u8, coins: u16, off: u8| {
@@ -2083,7 +2099,9 @@ impl State {
                 let need = self.seats[i].spades_for(hex, self.color_of(hex), color);
                 let paid = (extra || self.tunnels_free(i)) && self.pay_skip(i, hex, fresh, tunnel);
                 if count > need {
-                    let (count, build) = (count - need, build && !now);
+                    // The second hex gets no dwelling, except for Halflings.
+                    let build = build && !now && (!extra || self.loose_spades);
+                    let count = count - need;
                     let fresh = if now { hex } else { fresh };
                     let tunnel = if paid { hex } else { tunnel };
                     let home = self.phase == Phase::Actions && color != self.seats[i].def().color;
@@ -2106,7 +2124,7 @@ impl State {
                 let on_land = self.map().land >> h & 1 == 1;
                 let paid = extra && on_land && self.pay_skip(i, h, fresh, tunnel);
                 if count > need {
-                    let count = count - need;
+                    let (count, build) = (count - need, build && self.loose_spades);
                     let tunnel = if paid { h } else { tunnel };
                     self.push(Pending::Spades { player, count, build, extra, fresh, tunnel, home });
                 }

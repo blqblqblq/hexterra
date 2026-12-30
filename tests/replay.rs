@@ -61,7 +61,12 @@ impl Replay {
         let faction =
             |n: &String| FACTIONS.iter().position(|f| squash(f.name) == *n).unwrap() as u8;
         let factions: Vec<u8> = names.iter().map(faction).collect();
-        let cfg = Config { factions, pass_order: false, ..Config::new(names.len()) };
+        let cfg = Config {
+            factions,
+            pass_order: false,
+            loose_spades: true, // that site allows it
+            ..Config::new(names.len())
+        };
         let mut s = State::new(&cfg, &mut Rng::new(1));
         s.scoring.copy_from_slice(&scoring);
         let all = (1u16 << BASE_BONUS) - 1;

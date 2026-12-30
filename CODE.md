@@ -204,6 +204,8 @@ The three kinds of extra tiles have one input: all in play or none.
   ground (`richer`, some 4 times a game). Of the games since 2020 40% come out whole,
   mostly within 3 points of the real result; the others stop somewhere, on average after 112 turns.
 - Before 2020 priests sent to a cult were not written down: guessed.
+- That site also allows more with the second spade (`Config::loose_spades`). `rebuild` turns
+  that on, so `rebuilt.txt` stays valid; `moment` turns it off for what is played from there.
 - Two things that site allows and the engine does not: spades on one hex that do not make
   it your colour, with a dwelling on another in the same action; and Mermaids founding a
   town across the river right after their action. Only `rebuild` allows them (`Part`).
@@ -258,7 +260,7 @@ not in training and matches.
 about 15 seconds, `ai` and `big` 25 to 30 each, the others 2 or less; run them side
 by side with `--test NAME`. `memory_gives_advice` in `big` fails every time since at
 least 29 Dec (`kept.size() > 1`, not looked into yet). Per file:
-`rules` (53 tests, one small position per rule), `random` (whole random games with checks,
+`rules` (55 tests, one small position per rule), `random` (whole random games with checks,
 also with extra tiles and landscapes), `replay` (two real games from Snellman's site),
 `human` (one real game rebuilt), `ai` (plans, `.net` networks, search), `big` (inputs, practice games, matches,
 `Memory`; without a graphics card), `wide` (all maps and random boards), `board` (maps, masks and random boards).

@@ -492,7 +492,7 @@ fn power_actions_once_per_round() {
     assert_eq!((p.coins, p.bowls), (57, [4, 0, 8]));
     assert_eq!(s.to_move(), 1);
     assert!(!can(&s, Move::PowerAction(3)) && can(&s, Move::PowerAction(2)));
-    // Two spades on two hexes, but only one dwelling.
+    // Two spades on two hexes, but a dwelling only on the first.
     let mut s = start(&[WITCHES, GIANTS]);
     put(&mut s, 0, "E3", DWELLING);
     paint(&mut s, "E2", BLUE);
@@ -535,9 +535,42 @@ fn one_foreign_hex_per_action() {
     go(&mut s, Move::PowerAction(5));
     let (mut home, mut foreign) = (s, s);
     go(&mut home, dig("E2", GREEN, false));
-    assert!(can(&home, dig("E4", BLACK, false)) && can(&home, dig("E4", GREEN, true)));
+    assert!(can(&home, dig("E4", BLACK, false)) && can(&home, dig("E4", GREEN, false)));
     go(&mut foreign, dig("E2", BLACK, false));
-    assert!(!can(&foreign, dig("E4", BLACK, false)) && can(&foreign, dig("E4", GREEN, true)));
+    assert!(!can(&foreign, dig("E4", BLACK, false)) && can(&foreign, dig("E4", GREEN, false)));
+}
+
+/// The second hex gets what is left of the spades: no bought ones, and no
+/// dwelling, whether or not the first hex got one.
+#[test]
+fn second_hex_gets_only_the_leftover_spade() {
+    for (first, loose) in [(false, false), (true, false), (false, true), (true, true)] {
+        let mut s = start(&[WITCHES, GIANTS]);
+        s.loose_spades = loose;
+        put(&mut s, 0, "E3", DWELLING);
+        paint(&mut s, "E2", BLUE); // 1 spade
+        paint(&mut s, "E4", BROWN); // 3 spades
+        s.player_mut(0).bowls = [0, 0, 6];
+        go(&mut s, Move::PowerAction(5));
+        // For the first hex they can be bought.
+        assert!(can(&s, dig("E4", GREEN, true)));
+        go(&mut s, dig("E2", GREEN, first));
+        assert_eq!(can(&s, dig("E4", GREEN, false)), loose);
+        assert_eq!(can(&s, dig("E4", GREEN, true)), loose && !first);
+        assert!(legal(&s).iter().any(|m| matches!(m, Move::Transform { build: false, .. })));
+    }
+}
+
+/// Halflings pick any one of the hexes of their three spades for a dwelling.
+#[test]
+fn halflings_choose_where_to_build() {
+    let mut s = start(&[HALFLINGS, GIANTS]);
+    put(&mut s, 0, "E3", TRADING);
+    ["E2", "E4", "F2"].iter().for_each(|h| paint(&mut s, h, BLACK)); // 1 spade each
+    go(&mut s, up("E3", STRONGHOLD));
+    go(&mut s, dig("E2", BROWN, false));
+    go(&mut s, dig("E4", BROWN, true));
+    assert!(can(&s, dig("F2", BROWN, false)) && !can(&s, dig("F2", BROWN, true)));
 }
 
 /// Only one tunnel per action, but the hex it led to stays in reach.
@@ -553,7 +586,8 @@ fn one_tunnel_per_action() {
     };
     s.player_mut(0).bowls = [0, 0, 6];
     go(&mut s, Move::PowerAction(5));
-    let one = |m: &&Move| matches!(m, Move::Transform { hex: h, color, .. } if wheel_distance(home_of(&s, *h), *color) == 1);
+    // One spade there, and one more to make it home terrain.
+    let one = |m: &&Move| matches!(m, Move::Transform { hex: h, color, .. } if wheel_distance(home_of(&s, *h), *color) == 1 && wheel_distance(*color, GRAY) == 1);
     let first = *far(&s).iter().find(one).unwrap();
     let Move::Transform { hex: h, .. } = first else { unreachable!() };
     let before = s.players()[0].workers;
@@ -839,8 +873,14 @@ fn landscape_does_not_extend_spades() {
     paint(&mut s, "E3", GRAY);
     s.player_mut(0).bowls = [0, 0, 6];
     go(&mut s, Move::PowerAction(5));
+    let mut other = s;
     go(&mut s, land("E2"));
-    assert!(can(&s, dig("F1", GREEN, true)) && !can(&s, dig("E3", GREEN, false)));
+    // One action builds one thing, so the other hex gets no dwelling.
+    let next = dig("F1", GREEN, false);
+    assert!(can(&s, next) && !can(&s, dig("F1", GREEN, true)) && !can(&s, dig("E3", GREEN, false)));
+    // The other way round neither.
+    go(&mut other, dig("F1", GREEN, true));
+    assert!(can(&other, dig("E2", GREEN, false)) && !can(&other, land("E2")));
     go(&mut s, Move::Stop);
     alone(&mut s);
     assert!(can(&s, dig("E3", GREEN, false)));
@@ -1107,7 +1147,7 @@ fn flight_school() {
     assert_eq!((p.coins, p.priests, p.vp), (2, 2, 24));
 }
 
-/// Nor can they pay for a dwelling with the second spade of the same action.
+/// They come after the second spade of the same action.
 #[test]
 fn flight_coins_come_last() {
     for coins in [1, 2] {
@@ -1122,7 +1162,7 @@ fn flight_coins_come_last() {
         assert_eq!(can(&s, dig("E6", YELLOW, true)), coins == 2);
         go(&mut s, dig("E6", YELLOW, false));
         assert_eq!((s.players()[0].coins, s.players()[0].vp), (coins, 24));
-        assert_eq!(can(&s, dig("E7", YELLOW, true)), coins == 2);
+        assert!(!can(&s, dig("E7", YELLOW, true)));
         go(&mut s, dig("E7", YELLOW, false));
         assert_eq!((s.players()[0].coins, s.pending()), (coins + 2, None));
     }

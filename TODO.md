@@ -136,6 +136,8 @@
       3. [ ] The same with small3: is it right about these moments more often than small-maps?
              Judge by the same played games for both, or the player decides the answer.
       4. [ ] Then perhaps let the moments where the user was right be practised from.
+      Before small3: make a new copy of `big` for its games, with the new rule for the
+      second spade (`CLAUDE.md`).
       A move that needs a follow-up the bot does not see looks worse here than it is.
       Against landing in a local optimum (asked by the user, 30 Dec; not planned yet): a
       network that predicts people's moves takes a seat in some practice games or proposes

@@ -142,6 +142,10 @@ How the engine handles situations that players often ask about:
 - All terraforming of an action comes before building: leftover spades cannot
   start from the new dwelling. At most one hex per action may end up as foreign
   terrain while spades are left, and there is one tunnel or carpet per action.
+- With two spades from one action, the second hex only gets the spade that is
+  left: no bought ones and no dwelling, as in the rulebook. (Snellman's site
+  allows both.) With the three spades of the Halflings' stronghold the dwelling
+  may come on any one of the hexes.
 - Spades score when used. (Snellman's site also scores spades that are given up.)
 - Terraforming always takes the short way round the colour wheel.
 - Mermaids may found a town across a river hex at any time in their own turn.
@@ -167,7 +171,9 @@ follows the rule sheet; where that leaves room:
 
 - What a faction needs first must be on the map at that moment: a temple that
   became a sanctuary no longer counts.
-- Leftover spades of the same action cannot start from the landscape.
+- Leftover spades of the same action cannot start from the landscape. One action
+  builds one thing: the landscape or a dwelling, not both. (The rule sheet does
+  not say.)
 - The Mermaids' Coral Reef scores its spade like any other. A town with the reef
   may also skip another river hex.
 - The coins of a Fakirs' flight come after the whole action, so they cannot pay

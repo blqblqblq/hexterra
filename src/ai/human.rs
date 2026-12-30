@@ -156,6 +156,7 @@ impl Record {
             extra: self.extra,
             map: self.map,
             convert_after_action: false,
+            loose_spades: true,
             ..Config::new(4)
         };
         let mut s = State::new(&cfg, &mut Rng::new(1));
@@ -967,6 +968,10 @@ impl Human {
                 then.push(m);
             }
         }
-        from.map(|s| (s, then))
+        // From here on our own rules.
+        from.map(|mut s| {
+            s.loose_spades = false;
+            (s, then)
+        })
     }
 }
