@@ -149,7 +149,11 @@
       Before small3: make a new copy of `big` for its games, with the new rule for the
       second spade (`CLAUDE.md`) and the better ways to pay (`Payment` in `plan.rs`).
       **Different starting points in part of its games** (the user, 30 Dec), for the faction
-      auction: about a third, every player 0 to 40, the others 20 as usual. Big6 has not seen
+      auction: in about a third of the games one or two players start low, mostly with 0 to 5,
+      sometimes 6 to 12, and the others with 20 to 40. Only low ones teach something: from 20
+      on nobody runs out of points to pay for power (the user). Before that, count in saved
+      games how many points players spend on power early on, to see where low begins. The
+      other games start with 20 as usual. Big6 has not seen
       such starts either, so in those games learn more from the real results (C) and less from
       its judgement. Check afterwards that what small3 expects with 0, 5, 10, 20 and 40 points
       fits how such games end.
