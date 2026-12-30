@@ -133,6 +133,8 @@
              thinks too much of temples: of 15 it wanted, 2 were clearly right and 8 wrong.
       2. [ ] The same with big6 once it is trained: as a second judge about the same moments,
              and with its own disagreements.
+         Leave out `games/2026-12-30-dwarves.json`: there the user mostly played what the
+         bot advised after 30 to 60 seconds, so it does not show how they play.
       3. [ ] The same with small3: is it right about these moments more often than small-maps?
              Judge by the same played games for both, or the player decides the answer.
       4. [ ] Then perhaps let the moments where the user was right be practised from.

@@ -55,10 +55,12 @@ fn saved(text: &str) -> Option<(usize, Vec<(State, State, String)>)> {
         Some((_, rest)) => find_map(rest.split('"').next()?)?,
         None => BASE_MAP,
     };
-    'way: for choose in [false, true] {
+    'way: for (loose_spades, choose) in [(false, false), (false, true), (true, false), (true, true)]
+    {
         let mut rng = Rng::new(seed);
         let factions = if choose { vec![] } else { random_factions(&mut rng) };
-        let cfg = Config { factions, pass_order, extra, landscapes, map, ..Config::new(4) };
+        let cfg =
+            Config { factions, pass_order, extra, landscapes, map, loose_spades, ..Config::new(4) };
         let mut s = State::new(&cfg, &mut rng);
         let mut all = vec![];
         for &(from, to) in steps.iter().filter(|s| s.0 < s.1) {

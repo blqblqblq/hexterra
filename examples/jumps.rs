@@ -53,10 +53,11 @@ fn saved(text: &str) -> Option<(usize, Vec<(State, String)>)> {
         .filter_map(|s| Some((number(&format!("\"a\":{s}"), "a")?, number(s, "to")?)))
         .collect();
     let pass_order = text.contains("\"passOrder\":true");
-    'way: for choose in [false, true] {
+    'way: for (loose_spades, choose) in [(false, false), (false, true), (true, false), (true, true)] {
         let mut rng = Rng::new(seed);
         let factions = if choose { vec![] } else { random_factions(&mut rng) };
-        let mut s = State::new(&Config { factions, pass_order, ..Config::new(4) }, &mut rng);
+        let cfg = Config { factions, pass_order, loose_spades, ..Config::new(4) };
+        let mut s = State::new(&cfg, &mut rng);
         let mut all = vec![];
         for &(from, to) in steps.iter().filter(|s| s.0 < s.1) {
             let Some(moves) = log.get(from..to) else { continue 'way };
