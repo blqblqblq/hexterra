@@ -352,6 +352,17 @@
     many points each one is worth.
   - Also in the next training. When bots choose for free (a quarter of the
     practice games) they nearly always take brown, black, gray and green or red.
+  - Planned for after big6 and small3 (the user, 30 Dec), to compare their own play with
+    the bots on equal terms. Someone can end up with 0 points; power is then limited by
+    the points to pay for it, which `leech_gain` already does.
+  - Needed in the engine: starting points per seat, now `START_VP` for all; the bidding as
+    a phase before the first dwellings; the board; saved games.
+  - A bot takes the faction with the most expected points after its bid, so no training
+    just for bidding. Better than one look: play the start out a few hundred times.
+  - But all practice games began with 20 points for everyone, so no network has seen a
+    round 1 with 0 to 10, where power can't be paid for. Idea, not decided: give small3's
+    practice games different starting points, so that it needs no training of its own.
+  - Measure the user by their lead rather than by wins, without the bot's advice.
 
 ## Later
 - [ ] Ask whether `D:/hexterra/positions/teacher-run3/for-training-big1` (32 GB, old format) can go.
