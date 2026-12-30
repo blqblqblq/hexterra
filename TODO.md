@@ -138,6 +138,11 @@
       3. [ ] The same with small3: is it right about these moments more often than small-maps?
              Judge by the same played games for both, or the player decides the answer.
       4. [ ] Then perhaps let the moments where the user was right be practised from.
+      A blind spot to test big6 and small3 on (the user, 30 Dec): waiting with a town.
+      `games/2026-12-30-dwarves-temple.json`, round 4, at the priest to fire. small-maps founds
+      a town at once. The user's plan: priest to water for the spade, no town in round 4, then
+      the first favor tile is fire 2, which founds two towns in round 5. Played out 300 times:
+      lead 8.0 +-0.4 against 2.1 +-0.4. Only waiting, with the priest to fire: 3.5 +-0.4.
       Before small3: make a new copy of `big` for its games, with the new rule for the
       second spade (`CLAUDE.md`) and the better ways to pay (`Payment` in `plan.rs`).
       A move that needs a follow-up the bot does not see looks worse here than it is.
