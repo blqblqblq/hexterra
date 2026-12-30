@@ -77,8 +77,8 @@
              own way: `sh big/run-small-maps-people.sh`. What the people did later and
              how it ended is not used, so every position has a result of its own. The
              move of the person is among the options compared. 8M moments to begin from,
-             some 3M games: none is used often.
-      3. [ ] Big6 learns from about 8M such positions next to those of small-maps' own
+             some 1.5M games: few are used twice.
+      3. [ ] Big6 learns from about 5M such positions next to those of small-maps' own
              games. Its log has a separate number for "from people", on games kept apart.
       4. [ ] Judge it by the jumps in the user's own saved games too, not only by matches.
       Not used: the final scoring of Fire & Ice, games in which somebody dropped out,
