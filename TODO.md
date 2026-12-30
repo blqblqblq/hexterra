@@ -148,6 +148,11 @@
       town with F11: a turn earlier it did not see that the double dig and the town both fit.
       Before small3: make a new copy of `big` for its games, with the new rule for the
       second spade (`CLAUDE.md`) and the better ways to pay (`Payment` in `plan.rs`).
+      **Different starting points in part of its games** (the user, 30 Dec), for the faction
+      auction: about a third, every player 0 to 40, the others 20 as usual. Big6 has not seen
+      such starts either, so in those games learn more from the real results (C) and less from
+      its judgement. Check afterwards that what small3 expects with 0, 5, 10, 20 and 40 points
+      fits how such games end.
       A move that needs a follow-up the bot does not see looks worse here than it is.
       Against landing in a local optimum (asked by the user, 30 Dec; not planned yet): a
       network that predicts people's moves takes a seat in some practice games or proposes
@@ -360,8 +365,8 @@
   - A bot takes the faction with the most expected points after its bid, so no training
     just for bidding. Better than one look: play the start out a few hundred times.
   - But all practice games began with 20 points for everyone, so no network has seen a
-    round 1 with 0 to 10, where power can't be paid for. Idea, not decided: give small3's
-    practice games different starting points, so that it needs no training of its own.
+    round 1 with 0 to 10, where power can't be paid for. Decided 30 Dec: small3's practice
+    games get different starting points (see small3), so that it needs no training of its own.
   - Measure the user by their lead rather than by wins, without the bot's advice.
 
 ## Later
