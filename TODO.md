@@ -148,15 +148,8 @@
       town with F11: a turn earlier it did not see that the double dig and the town both fit.
       Before small3: make a new copy of `big` for its games, with the new rule for the
       second spade (`CLAUDE.md`) and the better ways to pay (`Payment` in `plan.rs`).
-      **Different starting points in part of its games** (the user, 30 Dec), for the faction
-      auction: in about a third of the games one or two players start low, mostly with 0 to 5,
-      sometimes 6 to 12, and the others with 20 to 40. Only low ones teach something: from 20
-      on nobody runs out of points to pay for power (the user). Before that, count in saved
-      games how many points players spend on power early on, to see where low begins. The
-      other games start with 20 as usual. Big6 has not seen
-      such starts either, so in those games learn more from the real results (C) and less from
-      its judgement. Check afterwards that what small3 expects with 0, 5, 10, 20 and 40 points
-      fits how such games end.
+      Its games all start with 20 points; other starts are for small3-auction (the user,
+      30 Dec, see the faction auction).
       A move that needs a follow-up the bot does not see looks worse here than it is.
       Against landing in a local optimum (asked by the user, 30 Dec; not planned yet): a
       network that predicts people's moves takes a seat in some practice games or proposes
@@ -369,8 +362,16 @@
   - A bot takes the faction with the most expected points after its bid, so no training
     just for bidding. Better than one look: play the start out a few hundred times.
   - But all practice games began with 20 points for everyone, so no network has seen a
-    round 1 with 0 to 10, where power can't be paid for. Decided 30 Dec: small3's practice
-    games get different starting points (see small3), so that it needs no training of its own.
+    round 1 with 0 to 10, where power can't be paid for. Decided by the user on 30 Dec:
+    first small3 with normal starts, then build the auction, then **small3-auction**, a
+    shorter training from small3 on its own games. In part of those one or two players
+    start low, mostly with 0 to 5 points, sometimes 6 to 12, the others with 20 to 40, or
+    as a real auction ends; from 20 on nobody runs out of points to pay for power. Before
+    that, count in saved games how much players spend on power early on, to see where low
+    begins. The rest are normal games, so that it doesn't forget those. Learn from the real
+    results, as big6 has not seen low starts either. Afterwards: does what it expects with
+    0, 5, 10, 20 and 40 points fit how such games end, and is it still as good as small3
+    in the normal game?
   - Measure the user by their lead rather than by wins, without the bot's advice.
 
 ## Later
