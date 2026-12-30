@@ -241,43 +241,74 @@ def scored(net, before, x, counts, options, size=512):
 
 
 class Scorer:
-    """Does the same as `scored`, for a few thousand positions at a time. The
-    options are filled up to a few fixed numbers, so that comparing them can be
-    compiled as well, which makes that part almost three times as fast."""
+    """Does the same as `scored`, for a few thousand positions at a time. Options
+    do not look at each other, so long lists are cut into pieces. Those are filled
+    up to a few fixed numbers, so that comparing them can be compiled as well,
+    which makes that part several times as fast. Positions on the same map go
+    together as far as they fill a batch: then its tables are needed only once."""
 
-    SHAPES = (12, 1024), (24, 1024), (48, 512), (80, 256), (128, 128)  # options, positions
+    SHAPES = (12, 1024), (24, 1024), (48, 1024)  # options, pieces
 
     def __init__(self, net, size=1024):
         self.net, self.size = net, size
         self.before, self.choose = torch.compile(net.before), torch.compile(net.chooser)
 
+    def batches(self, x):
+        """Rows of positions to look at together, and whether on one map."""
+        if not self.net.shape.get("maps"):
+            return [(rows, False) for rows in torch.arange(len(x), device=x.device).split(self.size)]
+        which = x[:, -4].long() + 256 * x[:, -3].long() + 65536 * x[:, -2].long()
+        order = which.argsort()
+        many = which[order].unique_consecutive(return_counts=True)[1]
+        out, at = [], 0
+        for k in many.tolist():
+            if full := k - k % self.size:
+                out += [(rows, True) for rows in order[at : at + full].split(self.size)]
+            at += k
+        if not out:
+            return [(rows, False) for rows in order.split(self.size)]
+        left = torch.ones(len(x), dtype=torch.bool, device=x.device)
+        left[torch.cat([rows for rows, _ in out])] = False
+        left = left.nonzero()[:, 0]
+        return out + [(rows, False) for rows in left.split(self.size) if len(rows)]
+
     def __call__(self, x, counts, options):
-        seen, n = [], counts.long()
-        for part in x.split(self.size):
-            k = len(part)
+        n, seen, kept = counts.long(), None, self.net.one_map
+        for rows, one in self.batches(x):
+            part, k = x[rows], len(rows)
             if k < self.size:
                 part = torch.cat([part, part.new_zeros(self.size - k, part.shape[1])])
+            self.net.one_map = one
             with amp():
-                seen.append(self.before(part)[:k].clone())
-        seen, first = torch.cat(seen), n.cumsum(0) - n
+                t = self.before(part)[:k]
+            if seen is None:
+                seen = t.new_empty(len(x), *t.shape[1:])
+            seen[rows] = t
+        self.net.one_map = kept
+        longest = self.SHAPES[-1][0]
+        pieces = (n + longest - 1) // longest
+        whose = torch.arange(len(x), device=x.device).repeat_interleave(pieces)
+        nth = torch.arange(len(whose), device=x.device) - (pieces.cumsum(0) - pieces)[whose]
+        first = (n.cumsum(0) - n)[whose] + nth * longest
+        n = (n[whose] - nth * longest).clamp(max=longest)
         out, least = torch.empty(len(options), device=x.device), 0
-        for most, b in (*self.SHAPES, (int(n.max()), 64)):
+        for most, b in self.SHAPES:
+            m = torch.arange(most, device=x.device)[None]
             for rows in ((n > least) & (n <= most)).nonzero()[:, 0].split(b):
                 k = len(rows)
                 if k == 0:
                     continue
-                full = 2 * k > b and most <= self.SHAPES[-1][0]
+                full = 2 * k > b
                 if full and k < b:
                     rows = torch.cat([rows, rows[:1].expand(b - k)])
-                m = torch.arange(most, device=x.device)[None]
                 here = m < n[rows][:, None]
-                spot = first[rows][:, None] + m * here
+                spot = (first[rows][:, None] + m) * here
                 some = options[spot] * here[..., None]
                 with amp():
-                    s = (self.choose if full else self.net.chooser)(seen[rows], self.net.lands, some)
+                    s = (self.choose if full else self.net.chooser)(seen[whose[rows]], self.net.lands, some)
                 here, spot = here[:k], spot[:k]
                 out[spot[here]] = s[:k][here]
-            least = max(least, most)
+            least = most
         return out
 
 

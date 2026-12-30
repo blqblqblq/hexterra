@@ -169,10 +169,10 @@
          original base game, 50.3% ±1.1, with its own 4 50.2% ±1.3; against small-tiles with
          tiles and landscapes 50.5% ±1.1; against small-maps on Fjords 39.0% ±1.6, as it has
          only seen the original map.
-  3. [ ] Games of small-maps on all maps: `sh big/run-small-maps-games.sh`, running since
-         30 Dec, 05:00; besides those the games it learned from itself, 7.2M positions.
+  3. [ ] Games of small-maps on all maps: `sh big/run-small-maps-games.sh`, running on
+         30 Dec until 23:00; besides those the games it learned from itself, 7.2M positions.
   4. [ ] Learn from both, some 8 hours: `sh big/run-big6.sh`, from big6-start, log
-         `nets/big6.log`. **Only start when the user is awake and agrees.** Tried for 25
+         `nets/big6.log`. The user agreed (30 Dec): starts that evening. Tried for 25
          minutes on 30 Dec, resuming too. It learns from real results, as big5 can't judge what
          is new to it. `--remind 30`: on the original map it also stays close to what big6-start
          thinks. After 10 minutes the part of the lead it explained there was 0.3 points under

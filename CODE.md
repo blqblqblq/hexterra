@@ -175,6 +175,9 @@ The three kinds of extra tiles have one input: all in play or none.
 - `live.py --boards FILE`: a fifth of the games on random boards, the others on the five real
   ones. Then its log is per map, "boards" against "new boards" shows whether it learns
   boards by heart, and it is reminded in all games on the original map.
+- `Scorer` in `train.py` (own games, one look) cuts long lists of options into pieces of 48 and
+  looks at positions on the same map together: 29,000 answers a second instead of 18,000 (30 Dec),
+  the same answers. The card is the limit: two programs that feed it, or more games at once, are no faster.
 - Speed: small1 played about 95 games a second with big4 judging (4.66M games, 14.7M
   positions in all). Small2-full took 2 hours, small1 and big5 8 hours each.
 - Every run: `nets/NAME.log`, `nets/NAME/final.pt`, `latest.pt` to go on from, copies
