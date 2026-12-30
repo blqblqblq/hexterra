@@ -93,6 +93,8 @@
       21.4 (+-2.4) points above what was expected at the start, 9.3 in round 2, 3.0 in round 5.
       The leads add up to 0, so that is about points; in lead every step of its own brings the
       mover +0.19 (+-0.03) on average, and 4% of them over 3 points.
+      Tested (30 Dec, `nets/results/climb.txt`, 24 games of small2-full): 16.3 (+-1.0) points
+      on instinct, 18.4 (+-1.0) reading 100 ahead. So thinking time explains some 2 of it.
       Position 1, the best move after reading ahead, position 2: big6's judgement of 2 is
       what small3 learns for 1. Mix with the usual judgement of 1 (`guess` in a record can
       hold that, `truth` the real result, so one stock serves every mix).

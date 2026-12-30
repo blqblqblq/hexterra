@@ -3,7 +3,11 @@
 //! it is asked what everyone will end with, always in one look. How it chooses
 //! may differ: `FILE` on instinct, `FILE@100` reading ahead.
 //!
-//!     cargo run --release --example climb -- GAMES BOT
+//!     cargo run --release --example climb -- GAMES BOT [FIRST]
+//!
+//! A line per game as soon as it ends: its number, the final points per player,
+//! and how far those were above expected at the start of every round. FIRST is
+//! the number of the first game, to share the work between programs.
 
 use hexterra::ai::arena::{config, random_factions};
 use hexterra::ai::bot::{margin, Bot, Thinker};
@@ -43,6 +47,7 @@ fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
     let games: u64 = a[0].parse().expect("a number of games");
     let bot = Bot::parse(&a[1]).unwrap();
+    let first: u64 = a.get(2).map_or(0, |x| x.parse().expect("a number"));
     let (next, all) = (AtomicU64::new(0), Mutex::new(Found::default()));
     std::thread::scope(|scope| {
         for _ in 0..4 {
@@ -53,7 +58,7 @@ fn main() {
                     if k >= games {
                         break;
                     }
-                    let mut rng = Rng::new(7000 + k);
+                    let mut rng = Rng::new(7000 + first + k);
                     let mut s = State::new(&config(random_factions(&mut rng)), &mut rng);
                     let (mut starts, mut moves) = (vec![], vec![]);
                     let mut was = expected(&bot, &s);
@@ -68,6 +73,10 @@ fn main() {
                         was = now;
                     }
                     let mut all = all.lock().unwrap();
+                    let per = |x: &[[f32; 2]; 4]| x.iter().map(|x| x[0]).sum::<f32>() / 4.0;
+                    let above: Vec<String> =
+                        starts.iter().map(|x| format!("{:.2}", per(&was) - per(x))).collect();
+                    println!("game {} {:.2} {}", first + k, per(&was), above.join(" "));
                     for (r, x) in starts.iter().enumerate() {
                         let off = |k: usize| (0..4).map(move |i| was[i][k] - x[i][k]);
                         all.points[r].push(off(0).sum::<f32>() / 4.0);
