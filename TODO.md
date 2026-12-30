@@ -101,8 +101,19 @@
         whole game: big6 is too low about position 2 as well. The probable cause is that it learned from
         practice games with odd moves and without reading ahead. For that, also learn
         real results of games that are played well.
-      - The highest of many uncertain judgements is too high on average. So check on games
-        kept apart that expected minus real result is about 0 per round, not only smooth.
+      - The highest of many uncertain judgements is too high on average. The user does not
+        mind some of that (30 Dec): now it is far too low, later runs can correct it. So a
+        mix may expect up to 3 points per player too many at the start of a game; over 5 is
+        too much: then less of "one move later" (these two numbers are Claude's).
+      - Real results only from games that are played well: no odd moves (the user agrees).
+      - The stronghold in round 1 (the user): undervalued, most of all for the Swarmlings. If
+        only moves the bots like are learned from, the rest goes up and it is never built
+        again. So force it in a share of the games (`Opening`), more often for the
+        Swarmlings; the positions that follow get the same lessons, one move later too;
+        and in round 1 it is always among the options big6 compares. The position before
+        a forced one does not learn from what came after it, but from the best option.
+        Per mix: what it thinks of the stronghold and how often it builds one by choice,
+        next to small-maps.
       First compare on the same stock, an hour each: usual, one move later, half and half,
       and with real results. Judge by: jumps per own move, points and lead off per round,
       and matches.
