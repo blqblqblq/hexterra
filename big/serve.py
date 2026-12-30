@@ -15,7 +15,7 @@ import torch
 sys.path.insert(0, str(Path(__file__).parent))
 from boards import SLOTS, Atlas, widen
 from model import GROW, SCALE, Layout
-from train import LOOK, amp, load, look, scored
+from train import LOOK, Scorer, amp, load, look, scored
 
 MAP = 26  # where the number of the map starts, as `MAP_SHIFT` in `src/ai/big.rs`
 
@@ -32,6 +32,8 @@ def main():
     net = load(Path(sys.argv[1]), original)
     if anywhere:
         net.slots = SLOTS
+        net.one_map = True  # every question is about one map
+    quick = {}  # a `Scorer` per map, for questions about thousands of positions
     maps = {0: (original, net)}
     filled = lambda x, layout: widen(x, layout.input, layout.lands, getattr(layout, "place", 0)) if anywhere else x
     if "--own" in sys.argv and not net.shape["chooses"]:
@@ -53,7 +55,12 @@ def main():
         if n & LOOK:
             x, counts, options = (y.cuda() for y in look(read.read, n - LOOK, layout))
             x = filled(x, layout)
-            write.write(scored(net, net.before, x, counts, options, min(len(x), 512)).cpu().numpy().tobytes())
+            if len(x) >= 1024:  # none from a board, that would wait for the compiling
+                quick[which] = quick.get(which) or Scorer(net)
+                said = quick[which](x, counts, options)
+            else:
+                said = scored(net, net.before, x, counts, options, min(len(x), 512))
+            write.write(said.cpu().numpy().tobytes())
             write.flush()
             continue
         raw = bytearray(read.read(n * layout.input))

@@ -122,6 +122,25 @@
       First compare on the same stock, an hour each: usual, one move later, half and half,
       and with real results. Judge by: jumps per own move, points and lead off per round,
       and matches.
+- [ ] **Who is right where the user and the network disagree** (the user, 30 Dec). Copying
+      the user's games would be learned by heart (664 decisions). Instead `examples/disagree.rs`
+      plays both moves out, 300 games each, and the results decide.
+      1. [x] small-maps on the 10 saved games (30 Dec, `nets/results/disagree-small-maps.txt`):
+             it preferred another move by over 1 point in 160 of 664 decisions, by 3.1 on
+             average. Played out, the user's moves were as good: -0.08 +-0.26 points of
+             lead. The user clearly right (2 standard errors) 48 times, the network 47, unclear 65.
+             Where the network was over 5 points sure (20 times): -1.1 +-1.1. A hint that it
+             thinks too much of temples: of 15 it wanted, 2 were clearly right and 8 wrong.
+      2. [ ] The same with big6 once it is trained: as a second judge about the same moments,
+             and with its own disagreements.
+      3. [ ] The same with small3: is it right about these moments more often than small-maps?
+             Judge by the same played games for both, or the player decides the answer.
+      4. [ ] Then perhaps let the moments where the user was right be practised from.
+      A move that needs a follow-up the bot does not see looks worse here than it is.
+      Against landing in a local optimum (asked by the user, 30 Dec; not planned yet): a
+      network that predicts people's moves takes a seat in some practice games or proposes
+      moves; imagined extra points for towns, shipping and so on, per player and game, as
+      with areas. The results of the games stay the targets.
 - [x] **Teach a network the extra tiles, the special landscapes and both turn orders**
       (the user, 29 Dec). Built that evening: inputs, codes for the moves, mixed practice
       games, forced tries, and playing while learning (`big/live.py`; how it works is in

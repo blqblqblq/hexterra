@@ -33,7 +33,7 @@ Written 29 Dec 2026 from the code and the logs.
 | `big/play.py` | a network plays itself and saves games, without learning; `--boards --mix --quick` as in `live.py` |
 | `big/humans.py` | the monthly files of terra.snellman.net in a short form, without names |
 | `big/match.py`, `serve.py`, `label.py` | a match; answers for boards and `ai`; positions for copying into a `.net` |
-| `examples/` | `jumps` (surprises), `climb` (whether what a network expects rises during a game, on instinct or reading ahead), `pace` (lines per second), `persistent`, `digging`, `bench`, `boards` (a page of random boards) |
+| `examples/` | `jumps` (surprises), `climb` (whether what a network expects rises during a game, on instinct or reading ahead), `disagree` (plays out a person's move and the network's favourite from saved games, to see who was right), `pace` (lines per second), `persistent`, `digging`, `bench`, `boards` (a page of random boards) |
 
 ## The engine
 
@@ -119,7 +119,7 @@ The three kinds of extra tiles have one input: all in play or none.
 - `big ... --wide` (`WIDE`): positions of all maps have one size, 723 bytes (records 768 and
   1253): room for 80 land hexes, those left over as empty land, and the number of the map
   in 4 bytes at the end. Without it nothing changed. `widen` in `boards.py` makes wide ones
-  of saved ones. Boards send the usual form, and `serve.py` widens it.
+  of saved ones. Boards send the usual form, and `serve.py` widens it. From 1,024 positions in one question on (no board does that) it uses a `Scorer`: 5 times as fast.
 - `Atlas` works out per map, from land, river and colours: `pair`, what two hexes are to
   each other (distance, shipping, bridge: 208 kinds), and `facts`, 63 counts of what is
   around a hex. 102,000 maps take 5 seconds and 1.2 GB on the card. `Sites` in `model.py`
