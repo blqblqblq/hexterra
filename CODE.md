@@ -33,7 +33,7 @@ Written 29 Dec 2026 from the code and the logs.
 | `big/play.py` | a network plays itself and saves games, without learning; `--boards --mix --quick` as in `live.py` |
 | `big/humans.py` | the monthly files of terra.snellman.net in a short form, without names |
 | `big/match.py`, `serve.py`, `label.py` | a match; answers for boards and `ai`; positions for copying into a `.net` |
-| `examples/` | `jumps` (surprises), `pace` (lines per second), `persistent`, `digging`, `bench`, `boards` (a page of random boards) |
+| `examples/` | `jumps` (surprises), `climb` (whether what a network expects rises during a game, on instinct or reading ahead), `pace` (lines per second), `persistent`, `digging`, `bench`, `boards` (a page of random boards) |
 
 ## The engine
 
@@ -197,7 +197,7 @@ The three kinds of extra tiles have one input: all in play or none.
   `games.txt` what `humans.py` keeps of them (71,000 games of four), `rebuilt.txt` what
   `human` makes of that: six lines a game, the last one the moves (their number in the
   list of legal ones, so a change to the order of `legal_moves` spoils the file; then
-  run `human` again, an hour).
+  run `human` again, an hour). Its very last game never ends: stop the program when the file no longer grows.
 - The files tell per player and turn what was done and the points, and where was built,
   but not which building was upgraded, bridges, cults or conversions. `rebuild` keeps the
   40 ways that fit best, turn by turn. Where none fits, the player gets some goods or

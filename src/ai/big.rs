@@ -1253,14 +1253,17 @@ impl Game {
     /// Begins from a moment in a game of people. Of those with a number that
     /// `HELD` divides, only games to judge by.
     fn follow(&mut self, human: &Human, judged: bool) {
-        let game = loop {
+        let (state, person) = loop {
             let k = self.rng.below(human.len());
-            if judged == k.is_multiple_of(HELD) && human.turns(k) > 0 {
-                break k;
+            if judged != k.is_multiple_of(HELD) || human.turns(k) == 0 {
+                continue;
+            }
+            // Some have a last turn after the end of the game.
+            let found = human.moment(k, self.rng.below(human.turns(k)));
+            if let Some(x) = found.filter(|x| !x.0.is_over()) {
+                break x;
             }
         };
-        let turn = self.rng.below(human.turns(game));
-        let Some((state, person)) = human.moment(game, turn) else { return };
         (self.state, self.person) = (state, person);
         self.flags |= PEOPLE;
         (self.opening, self.task, self.forced) = (None, None, false);
