@@ -87,6 +87,25 @@
       Not used: the final scoring of Fire & Ice, games in which somebody dropped out,
       and factions of the expansion. Player names are left out. Full logs are closed to
       programs on that site; Board Game Arena's terms forbid it altogether.
+- [ ] **Small3: copies what big6 thinks one well-chosen move later** (the user, 30 Dec; may
+      start by itself once big6 is done and its matches are fine). From small-maps, in its games.
+      Why: the evaluation climbs during a game. In the 9 finished saved games players ended
+      21.4 (+-2.4) points above what was expected at the start, 9.3 in round 2, 3.0 in round 5.
+      The leads add up to 0, so that is about points; in lead every step of its own brings the
+      mover +0.19 (+-0.03) on average, and 4% of them over 3 points.
+      Position 1, the best move after reading ahead, position 2: big6's judgement of 2 is
+      what small3 learns for 1. Mix with the usual judgement of 1 (`guess` in a record can
+      hold that, `truth` the real result, so one stock serves every mix).
+      Watch out for:
+      - One move later takes away the jump at that move, but little of the climb over the
+        whole game: big6 is too low about position 2 as well. The probable cause is that it learned from
+        practice games with odd moves and without reading ahead. For that, also learn
+        real results of games that are played well.
+      - The highest of many uncertain judgements is too high on average. So check on games
+        kept apart that expected minus real result is about 0 per round, not only smooth.
+      First compare on the same stock, an hour each: usual, one move later, half and half,
+      and with real results. Judge by: jumps per own move, points and lead off per round,
+      and matches.
 - [x] **Teach a network the extra tiles, the special landscapes and both turn orders**
       (the user, 29 Dec). Built that evening: inputs, codes for the moves, mixed practice
       games, forced tries, and playing while learning (`big/live.py`; how it works is in
