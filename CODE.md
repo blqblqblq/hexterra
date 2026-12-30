@@ -157,6 +157,11 @@ The three kinds of extra tiles have one input: all in play or none.
   to the network it began as and the one of `--beat`; its matches are on one look. It learns
   about 2,000 positions a second; a report takes 80 seconds, its matches at least 5 minutes.
   `--remind` is as in `live.py`, for whatever is on the original map.
+- Brake for games of people (the user, 30 Dec): with `--boards` every report compares, for
+  those and for all others, the error on games learned from and on games kept apart ("by
+  heart"; some 1% is noise). Over 15% for people (`--people-by-heart`), or the error on the
+  others kept apart 2% over its lowest (`--slip`), both as the mean of two reports: people
+  count half as often, down to 0. It never goes up again by itself; kept in `latest.pt`.
 - `train.py --only-stock --stock FOLDER` learns from saved games only (big5);
   `--from FILE` goes on from a network and keeps its size (only done with big ones
   so far); `--order` adds that input.

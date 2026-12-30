@@ -146,8 +146,14 @@ class Pool:
                 self.fill = max(self.fill, self.at if self.at else self.size)
                 x = x[n:]
 
-    def batch(self, n):
-        return self.data[torch.randint(self.fill, (n,), device="cuda")]
+    def batch(self, n, people=1.0):
+        """With less than 1 for `people`, only that part of the positions that
+        began from games of people counts; others come in their place."""
+        if people >= 1:
+            return self.data[torch.randint(self.fill, (n,), device="cuda")]
+        r = self.data[torch.randint(self.fill, (2 * n,), device="cuda")]
+        out = (r[:, self.layout.input] & 2 > 0) & (torch.rand(2 * n, device="cuda") >= people)
+        return r[out.to(torch.uint8).argsort(stable=True)[:n]]
 
 
 def split(layout, r):
@@ -544,6 +550,8 @@ def main():
     a.add_argument("--solo-least", type=float, help="that share goes down to this if it learns games by heart (default: it stays)")
     a.add_argument("--worse", type=float, default=0.05, help="or how much larger, as a part, its error there may be than that of the network it began as")
     a.add_argument("--by-heart", type=float, default=0.35, help="how much larger, as a part, the error may be on games kept apart than on those it learns; big3 ended at 0.27")
+    a.add_argument("--people-by-heart", type=float, default=0.15, help="with --boards: positions from games of people count half as often if this is larger, as a part, for them")
+    a.add_argument("--slip", type=float, default=0.02, help="or if the error on all other games kept apart is this much, as a part, over the lowest it was")
     a.add_argument("--solo-keep", type=int, default=2)
     a.add_argument("--choose", type=int, default=0, help="decisions per batch for comparing options in one look")
     a.add_argument("--choose-weight", type=float, default=0.03)
@@ -575,7 +583,7 @@ def main():
     if o.remind and not o.boards:
         sys.exit("--remind needs --boards")
     if o.boards:
-        from live import compare as explains, remind, remind_choice  # which imports this file
+        from live import compare as explains, people, remind, remind_choice  # which imports this file
     layout = Layout(o.exe, wide=bool(o.boards), boards=o.boards)
     o.out.mkdir(parents=True, exist_ok=True)
     folder = o.positions or o.out / "positions"
@@ -671,6 +679,7 @@ def main():
         total = 3600 * o.hours
         error, count, played, learned = torch.zeros(2, device="cuda"), 0, 0, 0
         mix, gaps = (d or {}).get("mix", o.solo_mix), []
+        share, lowest = (d or {}).get("people", 1.0), (d or {}).get("lowest", math.inf)
 
         def brake():
             """Compares its own games that it learns with those kept apart. Too
@@ -700,9 +709,36 @@ def main():
                     gaps.clear()
             return f"{text}, own games {mix:.0%}" if solo else text
 
+        def by_heart(learns, held):
+            """How much larger the error is on games kept apart than on those it
+            learns, apart from how much harder they are; and how much larger
+            than that of the network it began as."""
+            sees, apart, easy, hard = (judge(n, layout, x)[0] for n in (average, old) for x in (learns, held))
+            return (apart / sees) / (hard / easy) - 1, apart / hard - 1
+
+        def watch_people():
+            """There are few games of people, so it could learn those by heart and
+            get worse at all others. At the first signs they count half as often."""
+            nonlocal share, lowest
+            held = torch.cat(quick.held)
+            learns = quick.batch(len(held))
+            some = [(x[~people(layout, x)], x[people(layout, x)]) for x in (learns, held)]
+            if min(len(x) for pair in some for x in pair) < 1000:
+                return ""
+            other, theirs = (by_heart(some[0][k], some[1][k]) for k in (0, 1))
+            gaps.append((theirs[0], other[1]))
+            heart, worse = (sum(x) / len(x) for x in zip(*gaps[-2:]))
+            if len(gaps) >= 2:
+                if share > 0 and (heart > o.people_by_heart or worse > lowest + o.slip):
+                    share = share / 2 if share > 0.2 else 0.0
+                    gaps.clear()  # a change needs time to work before the next one
+                lowest = min(lowest, worse)
+            return (f" | by heart: people {theirs[0]:+.1%}, others {other[0]:+.1%}; error next to the network it began as: "
+                    f"people {theirs[1]:+.1%}, others {other[1]:+.1%}; people count for {share:.0%}")
+
         def checkpoint(name):
             save(o.out / name, average, raw=net.state_dict(), step=step, done=done,
-                 spent=time.time() - start, mix=mix, opts=[x.state_dict() for x in opts])
+                 spent=time.time() - start, mix=mix, people=share, lowest=lowest, opts=[x.state_dict() for x in opts])
 
         def report(match):
             begun = time.time()
@@ -715,7 +751,7 @@ def main():
             if choices and choices.held:
                 e = missed(average, layout, torch.cat(choices.held))
                 text += f" | {choices.total/1e6:5.2f}M {error[1].item()/max(count,1):.3f}, {e[0]:.2f} {e[1]:.2f}"
-            text += brake()
+            text += watch_people() if o.boards and old and quick.held else brake()
             if o.boards and quick.held:
                 nets = [average, old] + [beat] * bool(beat)
                 text += " | explains, it, the one it began as, the one to beat: " + explains(nets, layout, torch.cat(quick.held))
@@ -746,7 +782,7 @@ def main():
                     g["lr"] = g["top"] * pace
             # Its own games only count for as much as there are.
             n = int(o.batch * mix * min(1, pools[-1].fill / 500_000)) if solo else 0
-            r = torch.cat([quick.batch(o.batch - n), pools[-1].batch(n)]) if n else quick.batch(o.batch)
+            r = torch.cat([quick.batch(o.batch - n), pools[-1].batch(n)]) if n else quick.batch(o.batch, share)
             x, t = split(layout, r)
             with amp():
                 out = learn(x)
@@ -755,7 +791,7 @@ def main():
                 loss = loss + o.remind * remind(old, layout, x, out, r)
             loss.backward()
             if choices and choices.fill > 20_000:
-                r = choices.batch(o.choose)
+                r = choices.batch(o.choose, share)
                 x, options, worth = decisions(layout, r)
                 with amp():
                     scores = net.chooser(compare(x), net.lands, options)

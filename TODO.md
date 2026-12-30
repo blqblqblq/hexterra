@@ -80,6 +80,9 @@
              some 1.5M games: few are used twice.
       3. [ ] Big6 learns from about 5M such positions next to those of small-maps' own
              games. Its log has a separate number for "from people", on games kept apart.
+             Some 70 positions per human game (4 per game of its own), so watch that it
+             does not learn those by heart and get worse elsewhere (the user): a brake
+             does that by itself, see `CODE.md`, "Brake for games of people".
       4. [ ] Judge it by the jumps in the user's own saved games too, not only by matches.
       Not used: the final scoring of Fire & Ice, games in which somebody dropped out,
       and factions of the expansion. Player names are left out. Full logs are closed to
