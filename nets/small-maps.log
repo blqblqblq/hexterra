@@ -1,0 +1,112 @@
+2026-12-30 00:24 1.12 million weights
+minutes  learned  new positions, games | error while learning: points, choice | time spent playing | part of the final lead it explains on games kept apart, this network then nets/small-maps-start/final.pt | points lost in one look: first, best of four | one look against nets/small-maps-start/final.pt
+    5.0     0.9M   0.22M    22.2k |  49.29 0.141 | 68% | original 67.0% 67.6%, 4 other maps 63.1% 58.8%, boards 55.2% 56.8%, new boards 66.7% 62.0% | 0.26 0.01
+Traceback (most recent call last):
+  File "big\live.py", line 300, in <module>
+    main()
+    ~~~~^^
+  File "big\live.py", line 278, in main
+    report(match and not pause.exists())
+    ~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "big\live.py", line 199, in report
+    text += " | " + compare((average, old), layout, torch.cat(positions.held))
+                    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "big\.venv\Lib\site-packages\torch\utils\_contextlib.py", line 124, in decorate_context
+    return func(*args, **kwargs)
+  File "big\live.py", line 72, in compare
+    grow = net(part)[..., GROW] * SCALE
+           ~~~^^^^^^
+  File "big\.venv\Lib\site-packages\torch\nn\modules\module.py", line 1783, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "big\.venv\Lib\site-packages\torch\nn\modules\module.py", line 1794, in _call_impl
+    return forward_call(*args, **kwargs)
+  File "big\model.py", line 453, in forward
+    t = self.tokens(x)
+  File "big\model.py", line 497, in tokens
+    place, nears, real = self.sites(which)
+                         ~~~~~~~~~~^^^^^^^
+  File "big\.venv\Lib\site-packages\torch\nn\modules\module.py", line 1783, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "big\.venv\Lib\site-packages\torch\nn\modules\module.py", line 1794, in _call_impl
+    return forward_call(*args, **kwargs)
+  File "big\model.py", line 254, in forward
+    near = torch.cat([torch.cat([land, to], 4), torch.cat([fro, among], 4)], 3)
+torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 1.77 GiB. GPU 0 has a total capacity of 12.00 GiB of which 2.99 GiB is free. Process 1944 has 17179869184.00 GiB memory in use. Process 10564 has 17179869184.00 GiB memory in use. Process 4316 has 17179869184.00 GiB memory in use. Process 12528 has 17179869184.00 GiB memory in use. Process 12496 has 17179869184.00 GiB memory in use. Process 14952 has 17179869184.00 GiB memory in use. Process 15276 has 17179869184.00 GiB memory in use. Process 12676 has 17179869184.00 GiB memory in use. Process 16852 has 17179869184.00 GiB memory in use. Process 12908 has 17179869184.00 GiB memory in use. Process 18648 has 17179869184.00 GiB memory in use. Process 18532 has 17179869184.00 GiB memory in use. Process 20064 has 17179869184.00 GiB memory in use. Process 22644 has 17179869184.00 GiB memory in use. Process 24444 has 17179869184.00 GiB memory in use. Process 24232 has 17179869184.00 GiB memory in use. Process 24752 has 17179869184.00 GiB memory in use. Process 26636 has 17179869184.00 GiB memory in use. Process 13116 has 17179869184.00 GiB memory in use. Process 18740 has 17179869184.00 GiB memory in use. Process 39588 has 17179869184.00 GiB memory in use. Process 32140 has 17179869184.00 GiB memory in use. Process 30076 has 17179869184.00 GiB memory in use. Process 6192 has 17179869184.00 GiB memory in use. Process 18408 has 17179869184.00 GiB memory in use. Process 38336 has 17179869184.00 GiB memory in use. Process 38988 has 17179869184.00 GiB memory in use. Process 32788 has 17179869184.00 GiB memory in use. Process 34304 has 17179869184.00 GiB memory in use. Process 14660 has 17179869184.00 GiB memory in use. Including non-PyTorch memory, this process has 17179869184.00 GiB memory in use. 9.60 GiB allowed; Of the allocated memory 6.84 GiB is allocated by PyTorch, and 1.12 GiB is reserved by PyTorch but unallocated. If reserved but unallocated memory is large try setting PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True to avoid fragmentation.  See documentation for Memory Management  (https://docs.pytorch.org/docs/stable/notes/cuda.html#optimizing-memory-usage-with-pytorch-cuda-alloc-conf)
+2026-12-30 00:38 1.12 million weights
+minutes  learned  new positions, games | error while learning: points, choice | time spent playing | part of the final lead it explains on games kept apart, this network then nets/small-maps-start/final.pt | points lost in one look: first, best of four | one look against nets/small-maps-start/final.pt
+W1230 00:38:37.644000 28724 .venv\Lib\site-packages\torch\_inductor\utils.py:1806] [0/0] Not enough SMs to use max_autotune_gemm mode
+   10.0     2.1M   0.37M    36.8k |  44.99 0.167 | 25% | original 67.7% 69.0%, 4 other maps 64.5% 61.1%, boards 58.7% 57.2%, new boards 64.5% 61.8% | 0.29 0.01
+   15.1     2.9M   0.50M    49.3k |  40.85 0.168 | 59% | original 67.4% 68.6%, 4 other maps 63.3% 60.6%, boards 58.3% 58.1%, new boards 60.2% 57.6% | 0.30 0.01
+   20.1     3.6M   0.67M    68.1k |  43.63 0.187 | 63% | original 68.0% 68.9%, 4 other maps 63.0% 59.9%, boards 58.5% 58.2%, new boards 62.3% 59.9% | 0.32 0.01
+   25.1     4.3M   0.85M    85.3k |  45.29 0.200 | 62% | original 67.7% 68.5%, 4 other maps 62.7% 59.4%, boards 59.5% 57.6%, new boards 60.7% 58.1% | 0.31 0.01
+   30.2     4.9M   1.01M   100.0k |  46.41 0.202 | 66% | original 66.9% 67.8%, 4 other maps 63.1% 59.3%, boards 59.0% 56.2%, new boards 60.8% 57.0% | 0.32 0.01
+   35.3     5.6M   1.18M   117.0k |  47.31 0.196 | 62% | original 65.9% 66.8%, 4 other maps 64.0% 59.8%, boards 59.5% 55.9%, new boards 63.0% 58.4% | 0.32 0.01 | original 48.4% ±1.7, 131.5 to 131.6, area 11.8 to 11.7 | fjords 55.6% ±1.7, 131.0 to 128.6, area 11.2 to 11.3 | new boards 55.8% ±2.1, 130.3 to 127.4, area 11.0 to 11.0
+   43.0     6.3M   1.34M   133.7k |  47.85 0.187 | 63% | original 66.3% 66.9%, 4 other maps 64.4% 59.8%, boards 61.6% 57.4%, new boards 65.0% 60.5% | 0.32 0.01
+   48.1     6.9M   1.50M   149.8k |  48.34 0.181 | 67% | original 66.9% 67.5%, 4 other maps 65.0% 60.3%, boards 61.6% 57.3%, new boards 65.8% 60.9% | 0.32 0.01
+   53.1     7.5M   1.67M   165.6k |  48.68 0.175 | 63% | original 67.0% 67.5%, 4 other maps 65.0% 60.1%, boards 62.6% 57.9%, new boards 65.2% 60.2% | 0.31 0.01
+   58.2     8.2M   1.84M   182.3k |  49.15 0.170 | 63% | original 66.8% 67.2%, 4 other maps 65.2% 59.9%, boards 63.9% 59.1%, new boards 65.4% 60.3% | 0.32 0.01
+   63.3     8.9M   2.00M   198.3k |  49.48 0.163 | 65% | original 66.6% 67.0%, 4 other maps 65.8% 60.3%, boards 65.1% 60.3%, new boards 65.7% 60.5% | 0.32 0.01
+   68.4     9.6M   2.17M   214.8k |  49.20 0.158 | 63% | original 67.0% 67.4%, 4 other maps 65.8% 60.3%, boards 64.6% 60.0%, new boards 65.3% 60.4% | 0.32 0.01 | original 50.7% ±1.7, 132.1 to 131.6, area 11.9 to 11.7 | fjords 57.9% ±1.7, 131.6 to 128.2, area 11.6 to 11.3 | new boards 57.3% ±1.8, 131.0 to 127.1, area 11.1 to 11.1
+   76.2    10.2M   2.34M   231.0k |  48.89 0.154 | 65% | original 67.0% 67.5%, 4 other maps 65.8% 60.3%, boards 63.3% 58.7%, new boards 65.4% 60.3% | 0.32 0.01
+   81.3    10.9M   2.50M   247.1k |  48.86 0.150 | 64% | original 67.3% 67.8%, 4 other maps 66.1% 60.4%, boards 63.5% 58.4%, new boards 65.5% 60.3% | 0.32 0.01
+   86.4    11.6M   2.67M   263.5k |  48.80 0.146 | 63% | original 67.5% 68.0%, 4 other maps 66.1% 60.4%, boards 63.6% 58.7%, new boards 65.8% 60.2% | 0.32 0.01
+   91.5    12.2M   2.84M   279.9k |  48.32 0.144 | 65% | original 68.1% 68.5%, 4 other maps 66.3% 60.5%, boards 63.6% 58.7%, new boards 65.0% 59.6% | 0.33 0.01
+   96.6    12.9M   3.00M   296.3k |  48.02 0.143 | 64% | original 68.0% 68.5%, 4 other maps 66.1% 60.4%, boards 63.4% 58.6%, new boards 65.4% 60.0% | 0.33 0.01
+  101.7    13.5M   3.17M   312.6k |  47.81 0.142 | 65% | original 68.0% 68.5%, 4 other maps 66.2% 60.4%, boards 63.4% 58.6%, new boards 65.5% 60.0% | 0.33 0.01 | original 45.9% ±1.6, 131.9 to 131.8, area 11.8 to 11.7 | fjords 59.2% ±1.6, 132.5 to 127.9, area 11.7 to 11.2 | new boards 61.3% ±1.7, 131.8 to 126.6, area 11.2 to 10.9
+  109.6    14.2M   3.34M   329.2k |  47.31 0.142 | 65% | original 68.0% 68.5%, 4 other maps 66.2% 60.4%, boards 63.4% 58.6%, new boards 65.5% 60.0% | 0.34 0.01
+  114.7    14.9M   3.50M   345.1k |  47.18 0.142 | 64% | original 68.0% 68.5%, 4 other maps 66.1% 60.4%, boards 63.4% 58.6%, new boards 65.5% 60.0% | 0.34 0.01
+  119.8    15.6M   3.67M   360.9k |  47.00 0.142 | 63% | original 68.0% 68.5%, 4 other maps 66.1% 60.4%, boards 63.4% 58.6%, new boards 65.5% 60.0% | 0.34 0.01
+  124.9    16.2M   3.84M   377.3k |  46.87 0.143 | 64% | original 68.0% 68.5%, 4 other maps 66.1% 60.4%, boards 63.4% 58.6%, new boards 65.6% 60.0% | 0.34 0.01
+  130.0    16.9M   4.01M   393.8k |  46.69 0.142 | 64% | original 68.0% 68.5%, 4 other maps 66.1% 60.4%, boards 63.5% 58.6%, new boards 65.3% 60.0% | 0.34 0.01
+  135.1    17.6M   4.18M   410.4k |  46.44 0.143 | 66% | original 67.9% 68.5%, 4 other maps 66.1% 60.4%, boards 63.5% 58.6%, new boards 65.3% 60.0% | 0.34 0.01 | original 51.6% ±1.8, 132.1 to 131.4, area 11.8 to 11.8 | fjords 59.2% ±1.5, 132.8 to 127.9, area 11.7 to 11.0 | new boards 59.6% ±1.7, 131.8 to 127.0, area 11.0 to 11.1
+  143.0    18.2M   4.34M   426.5k |  45.93 0.144 | 64% | original 68.0% 68.5%, 4 other maps 66.1% 60.4%, boards 63.4% 58.6%, new boards 65.3% 60.0% | 0.35 0.01
+  148.1    18.9M   4.51M   442.6k |  45.91 0.145 | 65% | original 68.0% 68.5%, 4 other maps 66.0% 60.4%, boards 63.4% 58.6%, new boards 65.3% 60.0% | 0.34 0.01
+  153.2    19.6M   4.67M   458.9k |  45.71 0.147 | 64% | original 68.0% 68.5%, 4 other maps 66.0% 60.4%, boards 63.2% 58.6%, new boards 65.3% 60.0% | 0.34 0.01
+  158.4    20.2M   4.84M   474.9k |  45.53 0.149 | 63% | original 68.0% 68.5%, 4 other maps 66.0% 60.4%, boards 63.1% 58.6%, new boards 65.2% 60.0% | 0.35 0.01
+  163.5    20.9M   5.00M   491.2k |  45.30 0.151 | 65% | original 68.1% 68.5%, 4 other maps 66.0% 60.4%, boards 63.1% 58.6%, new boards 65.2% 60.0% | 0.35 0.01
+  168.6    21.5M   5.17M   507.4k |  45.13 0.152 | 65% | original 68.1% 68.5%, 4 other maps 66.0% 60.4%, boards 63.1% 58.6%, new boards 65.1% 60.0% | 0.35 0.01 | original 50.9% ±1.5, 132.3 to 131.9, area 11.9 to 11.7 | fjords 62.4% ±1.7, 132.7 to 127.5, area 11.7 to 11.1 | new boards 59.1% ±1.9, 132.0 to 127.4, area 11.1 to 11.1
+  176.4    22.2M   5.33M   523.3k |  44.95 0.153 | 65% | original 68.1% 68.5%, 4 other maps 66.0% 60.4%, boards 63.0% 58.6%, new boards 65.1% 60.0% | 0.35 0.01
+  181.6    22.9M   5.50M   539.3k |  44.97 0.154 | 63% | original 68.1% 68.5%, 4 other maps 65.9% 60.4%, boards 63.1% 58.6%, new boards 65.3% 60.0% | 0.35 0.01
+  186.7    23.5M   5.67M   555.6k |  45.16 0.156 | 65% | original 68.1% 68.5%, 4 other maps 65.9% 60.4%, boards 63.1% 58.6%, new boards 65.2% 60.0% | 0.35 0.01
+  191.8    24.2M   5.83M   571.9k |  45.31 0.157 | 65% | original 68.1% 68.5%, 4 other maps 65.8% 60.4%, boards 63.1% 58.6%, new boards 65.1% 60.0% | 0.35 0.01
+  196.9    24.8M   6.00M   587.9k |  45.38 0.159 | 64% | original 68.1% 68.5%, 4 other maps 65.8% 60.4%, boards 63.1% 58.6%, new boards 65.1% 60.0% | 0.35 0.01
+  202.0    25.5M   6.16M   604.0k |  45.64 0.160 | 64% | original 68.2% 68.5%, 4 other maps 65.8% 60.4%, boards 63.2% 58.6%, new boards 65.1% 60.0% | 0.35 0.01 | original 51.6% ±1.5, 132.2 to 131.4, area 11.8 to 11.7 | fjords 62.6% ±1.7, 131.9 to 127.6, area 11.8 to 11.2 | new boards 60.2% ±2.0, 132.3 to 127.6, area 11.1 to 11.1
+  209.9    26.2M   6.33M   620.1k |  45.83 0.159 | 64% | original 68.2% 68.5%, 4 other maps 65.9% 60.4%, boards 63.3% 58.6%, new boards 65.1% 60.0% | 0.36 0.01
+  215.0    26.8M   6.49M   636.7k |  46.04 0.159 | 65% | original 68.2% 68.5%, 4 other maps 65.9% 60.4%, boards 63.4% 58.6%, new boards 65.3% 60.0% | 0.36 0.01
+  220.1    27.5M   6.65M   652.5k |  46.64 0.158 | 64% | original 68.2% 68.5%, 4 other maps 66.0% 60.4%, boards 63.5% 58.6%, new boards 65.4% 60.0% | 0.35 0.01
+  225.2    28.1M   6.82M   668.5k |  46.86 0.155 | 64% | original 68.2% 68.5%, 4 other maps 66.1% 60.4%, boards 63.7% 58.6%, new boards 65.5% 60.0% | 0.35 0.01
+  230.3    28.8M   6.98M   684.5k |  47.42 0.154 | 65% | original 68.2% 68.5%, 4 other maps 66.2% 60.4%, boards 63.9% 58.6%, new boards 65.6% 60.0% | 0.35 0.01
+  235.5    29.5M   7.15M   700.7k |  47.58 0.151 | 64% | original 68.3% 68.5%, 4 other maps 66.3% 60.4%, boards 64.0% 58.6%, new boards 65.8% 60.0% | 0.35 0.01 | original 54.4% ±1.6, 132.3 to 131.2, area 11.8 to 11.6 | fjords 63.9% ±1.9, 133.3 to 127.5, area 11.8 to 11.2 | new boards 58.4% ±1.8, 132.7 to 126.8, area 11.2 to 11.0
+  240.0    29.7M   7.20M   706.5k |  48.14 0.148 | 68% | original 68.3% 68.5%, 4 other maps 66.3% 60.4%, boards 64.0% 58.6%, new boards 65.8% 60.0% | 0.35 0.01 | original 51.2% ±1.5, 132.3 to 131.7, area 11.8 to 11.6 | fjords 65.1% ±1.7, 133.3 to 127.8, area 11.9 to 11.2 | new boards 61.8% ±1.8, 132.7 to 126.8, area 11.2 to 11.0
+2026-12-30 04:36 done
+== against small-maps-start, which never saw another board, one look, 04:36
+-- original, base game
+nets\small-maps\final.pt against nets/small-maps-start/final.pt, choosing from its own 1: 1800 games
+  wins 50.5% ±0.8, 130.1 to 130.0, area 11.1 to 11.0 (50% is even)
+-- original, tiles and landscapes
+nets\small-maps\final.pt against nets/small-maps-start/final.pt, choosing from its own 1: 1800 games
+  wins 52.7% ±0.9, 131.3 to 130.8, area 11.7 to 11.6 (50% is even)
+-- fire-ice-1, tiles and landscapes
+nets\small-maps\final.pt against nets/small-maps-start/final.pt, choosing from its own 1: 1200 games
+  wins 61.4% ±1.3, 130.7 to 125.4, area 11.3 to 11.0 (50% is even)
+-- fire-ice-2, tiles and landscapes
+nets\small-maps\final.pt against nets/small-maps-start/final.pt, choosing from its own 1: 1200 games
+  wins 56.3% ±1.2, 131.4 to 128.6, area 11.7 to 11.2 (50% is even)
+-- loon-lakes, tiles and landscapes
+nets\small-maps\final.pt against nets/small-maps-start/final.pt, choosing from its own 1: 1200 games
+  wins 64.4% ±1.2, 130.2 to 123.5, area 11.6 to 11.2 (50% is even)
+-- fjords, tiles and landscapes
+nets\small-maps\final.pt against nets/small-maps-start/final.pt, choosing from its own 1: 1200 games
+  wins 64.3% ±1.4, 132.4 to 126.8, area 11.9 to 11.2 (50% is even)
+-- random boards it never practised on, tiles and landscapes
+nets\small-maps\final.pt against nets/small-maps-start/final.pt, choosing from its own 1: 3600 games
+  wins 60.1% ±0.8, 132.5 to 127.5, area 11.1 to 11.1 (50% is even)
+== against small-tiles, original, base game
+nets\small-maps\final.pt against nets/small-tiles/final.pt, choosing from its own 1: 1800 games
+  wins 50.9% ±0.8, 130.0 to 130.3, area 11.1 to 11.1 (50% is even)
+== against small-tiles, original, tiles and landscapes
+nets\small-maps\final.pt against nets/small-tiles/final.pt, choosing from its own 1: 1800 games
+  wins 51.9% ±0.9, 131.6 to 131.1, area 11.7 to 11.7 (50% is even)
+Wed Dec 30 04:56:20 RST 2026

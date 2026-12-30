@@ -29,7 +29,7 @@ Written 29 Dec 2026 from the code and the logs.
 | `big/live.py` | trains a network on its own games while it plays them, with the new tiles and on all maps |
 | `big/boards.py` | what a network gets to know about a map: `Atlas`, tables on the card; `widen` |
 | `big/anymap.py` | turns a network that knows the original map by heart into one that takes the map as input |
-| `big/play.py` | a network plays itself and saves games, without learning |
+| `big/play.py` | a network plays itself and saves games, without learning; `--boards --mix --quick` as in `live.py` |
 | `big/match.py`, `serve.py`, `label.py` | a match; answers for boards and `ai`; positions for copying into a `.net` |
 | `examples/` | `jumps` (surprises), `pace` (lines per second), `persistent`, `digging`, `bench`, `boards` (a page of random boards) |
 
@@ -58,6 +58,7 @@ Written 29 Dec 2026 from the code and the logs.
 | big3, big3-openings, big4 | 256 | 8 | 8 | 7.8M | no |
 | big5 | 256 | 8 | 8 | 7.8M | yes |
 | small1, small2, small2-full, small-tiles (with `news`) | 128 | 4 | 4 | 1.2M | yes |
+| small-maps-start, small-maps (with `news` and `maps`) | 128 | 4 | 4 | 1.1M | yes |
 
 All use the same code and files, so anything made for `big` works for `small`.
 Do not confuse them with the old small networks (`.net`), which run on the processor.
@@ -143,7 +144,7 @@ The three kinds of extra tiles have one input: all in play or none.
 |---|---|---|
 | `big/train.py` | real results mixed with its own later guesses (`teach`, `LAMBDA` 0.96) | big1 to big5 |
 | `big/live.py` | the same, from games that it plays meanwhile; all kinds mixed | small-tiles, small-maps |
-| `big/anymap.py` | the answers of the network it was, in saved games on the original map | small-maps-start |
+| `big/anymap.py` | the answers of the network it was, in saved games on the original map; `--new-from`: of another one where there are new things | small-maps-start |
 | `big/small.py` | what a stronger network thinks; no results | small1, small2, small2-full |
 | `ai train` | as the first, on the processor | the `.net` networks |
 

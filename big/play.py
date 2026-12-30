@@ -13,6 +13,14 @@ move in --sparse of it; --rivals and --guests then join a fifth of the games:
         --helper nets/run3/stopped.net --player nets/small1/final.pt --sparse 40 --keep 1 --again 0 --programs 3 --threads 4 \\
         --tables 12288 --rivals nets/big3/final.pt --guests nets/run3/stopped.net,nets/run2/final.net --share 1 --memory 0.9
 
+A network that takes the map as input plays on all maps with --boards, with --mix
+for the extra tiles and landscapes, as in `live.py`; --quick lets it play most
+moves after one look, all at once:
+
+    big/.venv/Scripts/python.exe big/play.py nets/small-maps/final.pt D:/hexterra/positions/small-maps/for-training-big6 \\
+        --helper nets/run3/stopped.net --exe big/big-maps.exe --boards D:/hexterra/boards/random-1.bin --mix --tries 0.3 --trace 0.99 \\
+        --quick --look 4 --sparse 100 --keep 1 --again 0 --openings 0.1 --programs 3 --threads 3 --tables 12288 --share 1
+
 Stops at --positions, or when the file `stop` appears in the folder."""
 import argparse
 import subprocess
@@ -48,11 +56,17 @@ a.add_argument("--few", type=int, default=192, help="the same for the big networ
 a.add_argument("--chunk", type=int, default=16384, help="positions per file")
 a.add_argument("--threads", type=int, default=2)
 a.add_argument("--memory", type=float, default=0.4)
+a.add_argument("--boards", type=Path, help="play on all maps, on these random ones too")
+a.add_argument("--random", type=float, default=0.2, help="share of the games on those")
+a.add_argument("--mix", action="store_true", help="games with and without the extra tiles, landscapes and the old turn order")
+a.add_argument("--tries", type=float, default=0, help="share of those with something new in which a player must try that")
+a.add_argument("--trace", type=float, help="what is left of the real result after each move")
+a.add_argument("--quick", action="store_true", help="choose in one look with a `Scorer`, for a network that plays alone")
 a.add_argument("--clockwise", action="store_true", help="the old turn order")
 o = a.parse_args()
 torch.cuda.set_per_process_memory_fraction(o.memory)
 exe = str(o.exe.resolve())
-layout = Layout(exe)
+layout = Layout(exe, wide=bool(o.boards), boards=o.boards)
 net = load(o.net, layout)
 o.folder.mkdir(parents=True, exist_ok=True)
 stop = o.folder / "stop"
@@ -62,6 +76,12 @@ if o.player:
     o.rivals.insert(0, o.player)
 cmd = [exe, "solo", o.folder, "--from", o.helper, "--threads", o.threads, "--tables", o.tables // o.programs, "--keep", o.keep, "--chunk", o.chunk,
        "--openings", o.openings, "--again", o.again, "--look", o.look, "--look-from", 0, "--sparse", o.sparse, "--rivals", len(o.rivals)] + ["--guests", o.guests] * bool(o.player) + ["--clockwise"] * o.clockwise
+if o.mix:
+    cmd += ["--mix", "--tries", o.tries]
+if o.trace:
+    cmd += ["--trace", o.trace]
+if o.boards:
+    cmd += ["--wide", "--boards", o.boards, "--random", o.random]
 # Below normal priority, so that the computer stays usable.
 programs = [subprocess.Popen([str(c) for c in cmd + ["--prefix", f"solo{seed:06}-{k}", "--seed", seed * 10 + k]],
                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, creationflags=0x4000) for k in range(o.programs)]
@@ -77,6 +97,10 @@ for x in solos:
     x.looks = o.batch
     if o.player:  # little is judged at a time, and filling up costs as much as the real thing
         x.few, x.size, x.fast = o.few, 1024, {1: player}
+if o.quick:
+    quick = Scorer(net, o.batch)
+    for x in solos:
+        x.fast = {0: quick}
 whole, before = torch.compile(net), torch.compile(net.before)
 
 

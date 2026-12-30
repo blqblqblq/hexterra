@@ -40,7 +40,9 @@ that they need not be looked up again (the user, 29 Dec). Keep it up to date too
 | big5 (29 Dec), from big4 on small1's 4.66M games | `nets/big5/final.pt` | Against big4: 59.9% ±1.0 with its own 4, 53.5% ±0.9 on one look |
 | small2, from small1, copied big5's one look | `nets/small2/final.pt` | On one look 52.4% ±0.9 against small1, 50.7% ±0.9 against big5 |
 | **small2-full**, from small1, copied how big5 judges the positions after a move; the best on one look | `nets/small2-full/final.pt` | On one look 84.4% ±0.8 against hour 8, 58.9% ±0.9 against big5, 57.2% ±0.9 against small2. With its own 4 even with big5: 48.9% ±0.9 |
-| **small-tiles** (29 Dec), 2 hours from small2-full on its own games; the only one that knows the extra tiles and landscapes | `nets/small-tiles/final.pt` | On one look against small2-full: base game 50.3% ±0.9, clockwise 51.1% ±0.9, extra tiles 72.5% ±1.0, landscapes 56.1% ±1.0, both 77.4% ±1.0 |
+| small-tiles (29 Dec), 2 hours from small2-full on its own games; the first that knows the extra tiles and landscapes | `nets/small-tiles/final.pt` | On one look against small2-full: base game 50.3% ±0.9, clockwise 51.1% ±0.9, extra tiles 72.5% ±1.0, landscapes 56.1% ±1.0, both 77.4% ±1.0 |
+| small-maps-start (30 Dec), half an hour from small-tiles: sees the map as an input instead of knowing it by heart | `nets/small-maps-start/final.pt` | On one look against small-tiles: base game 49.0% ±0.8, tiles and landscapes 51.0% ±0.9 |
+| **small-maps** (30 Dec), 4 hours from that on its own games on all maps; the one for any board, with everything new | `nets/small-maps/final.pt` | On one look against small-maps-start: original 50.5% ±0.8 (new things 52.7% ±0.9), other real maps 56% to 64%, unknown random boards 60.1% ±0.8. Against small-tiles on the original: 50.9% ±0.8, new things 51.9% ±0.9 |
 
 - `nets/small-tiles-first` is a run stopped after 33 minutes: it forgot the base game (44.4%).
 - **Small networks** (`.net`, `src/ai/net.rs`): 467k weights, run on the
@@ -144,8 +146,9 @@ copied from terra.snellman.net. `--map NAME`, or the list for a new game on the
 board. Use `s.map().land` and so on; there is no constant for it any more. Maps
 that start with a row of 12 leave out row 0 of the grid, so "not river" is not
 the same as land.
-- All training is on the original map; its games and inputs did not change.
-- The big network knows its map by heart in `place` and `near`. For another one
+- All training up to small-tiles is on the original map; small-maps takes the map as an
+  input and practised on all of them and on random boards (`CODE.md`, "Any map").
+- Networks without that know their map by heart in `place` and `near`. For another one
   `BigNet.moved` in `big/model.py` averages the first and works out the second
   from how hexes lie towards each other: no training. `serve.py` does it when a
   board asks about a new map. With the same land and river nothing changes.

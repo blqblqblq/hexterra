@@ -6,7 +6,14 @@ inputs instead, so that it can play on any map (`Sites` in `model.py`).
 It begins with the same answers. What it knows by heart then counts less and
 less, and meanwhile it copies the answers of the network it was, in positions of
 saved games. No games are played. All of that is on the original map: how to
-play on others it learns with `live.py`."""
+play on others it learns with `live.py`.
+
+A network without the inputs for the extra tiles and landscapes gets those too.
+With --new-from it copies another one in positions with such things, as it has
+no idea of them itself:
+
+    big/.venv/Scripts/python.exe big/anymap.py nets/big5/final.pt nets/big6-start --new-from nets/small-tiles/final.pt \\
+        --stock D:/hexterra/positions/small-tiles/for-training-small-tiles --hours 2 --batch 512 --choose 256"""
 import argparse
 import math
 import sys
@@ -18,7 +25,7 @@ import torch
 
 sys.path.insert(0, str(Path(__file__).parent))
 from boards import widen
-from model import GROW, SCALE, WIN, Layout
+from model import GROW, NEWS_SHARED, SCALE, WIN, Layout
 from small import feed
 from train import UNKNOWN, Pool, amp, decisions, load, note, optimizers, save, split
 
@@ -26,6 +33,27 @@ from train import UNKNOWN, Pool, amp, decisions, load, note, optimizers, save, s
 def lead(out):
     grow = out[..., GROW].float() * SCALE
     return grow[:, 0] - grow[:, 1:].mean(1)
+
+
+class Teacher:
+    """The network to copy, and `other` in positions with something new."""
+
+    def __init__(self, net, other, layout, fast=False):
+        self.nets, self.end = [x for x in (net, other) if x], layout.input
+        wrap = torch.compile if fast else lambda f: f
+        self.whole, self.first = [wrap(x) for x in self.nets], [wrap(x.before) for x in self.nets]
+
+    def pick(self, x, outs):
+        if len(outs) == 1:
+            return outs[0]
+        new = (x[:, self.end - NEWS_SHARED + 8 : self.end - NEWS_SHARED + 10] != 0).any(1)
+        return torch.where(new.view(-1, *[1] * (outs[0].dim() - 1)), outs[1].float(), outs[0].float())
+
+    def __call__(self, x):
+        return self.pick(x, [f(x) for f in self.whole])
+
+    def scores(self, x, options):
+        return self.pick(x, [n.chooser(f(x), n.lands, options) for n, f in zip(self.nets, self.first)])
 
 
 def copied(out, want):
@@ -50,7 +78,7 @@ def compare(net, old, layout, held, looks):
     the same choice in one look, and the points that its choice and the old one's
     cost."""
     a, b, real = [], [], []
-    for r in held.split(4096):
+    for r in held.split(256):
         x, t = split(layout, r)
         with amp():
             a.append(lead(net(widen(x, layout.input, layout.lands))))
@@ -61,11 +89,11 @@ def compare(net, old, layout, held, looks):
     k = ~real.isnan()
     text += ", explains " + " ".join(f"{1 - (x[k] - real[k]).square().mean() / real[k].var():.1%}" for x in (a, b))
     same, lost, n = 0, [0, 0], 0
-    for r in looks.split(2048):
+    for r in looks.split(256):
         x, options, worth = decisions(layout, r)
         with amp():
             s = net.chooser(net.before(widen(x, layout.input, layout.lands)), net.lands, options)
-            o = old.chooser(old.before(x), old.lands, options)
+            o = old.scores(x, options)
         known, v = worth != UNKNOWN, worth.float() / 64
         v = v.masked_fill(~known, -1e9)
         first = [y.masked_fill(~known, -1e9).argmax(1, keepdim=True) for y in (s, o)]
@@ -82,6 +110,8 @@ def main():
     a.add_argument("out", type=Path)
     a.add_argument("--stock", type=Path, required=True, help="saved games on the original map, not in the wide form")
     a.add_argument("--exe", type=Path, default=Path(__file__).parent / "big-maps.exe")
+    a.add_argument("--new-from", type=Path, help="network to copy in positions with extra tiles or landscapes")
+    a.add_argument("--memory", type=float, default=0.85, help="most of the card's memory to use")
     a.add_argument("--hours", type=float, default=0.75)
     a.add_argument("--fade", type=float, default=0.5, help="part of the time in which what it knows by heart fades out")
     a.add_argument("--rate", type=float, default=1e-3)
@@ -92,12 +122,15 @@ def main():
     a.add_argument("--report", type=float, default=3, help="minutes")
     o = a.parse_args()
     torch.backends.cuda.matmul.allow_tf32 = True
-    torch.cuda.set_per_process_memory_fraction(0.85)
+    torch.cuda.set_per_process_memory_fraction(o.memory)
     o.out.mkdir(parents=True, exist_ok=True)
     exe = str(o.exe.resolve())
     narrow, wide = Layout(exe), Layout(exe, wide=True)
-    old = load(o.start, narrow).requires_grad_(False)
-    net, average = old.anywhere(wide).train(), old.anywhere(wide).requires_grad_(False)
+    began = load(o.start, narrow).requires_grad_(False)
+    other = load(o.new_from, narrow).requires_grad_(False) if o.new_from else None
+    old, answer = (Teacher(began, other, narrow, fast) for fast in (False, True))
+    ready = began.grown(narrow, order=True, news=True)
+    net, average = ready.anywhere(wide).train(), ready.anywhere(wide).requires_grad_(False)
     opts = optimizers(net, "muon", o.rate, 0.01)
     note(o.stock, f"- {time.strftime('%F')}: training of `{o.out.as_posix()}`, only to copy `{o.start.as_posix()}` in these positions")
     pools = Pool(narrow, o.stock, "solo", 1_500_000, 40_000, "pos"), Pool(narrow, o.stock, "solo", 700_000, 20_000, "look")
@@ -105,7 +138,7 @@ def main():
         pool.seen.clear()
         pool.lessons = 0
         threading.Thread(target=feed, args=(pool, o.repeat), daemon=True).start()
-    learn, seen, answer, look = torch.compile(net), torch.compile(net.before), torch.compile(old), torch.compile(old.before)
+    learn, seen = torch.compile(net), torch.compile(net.before)
     while min(p.fill for p in pools) < 200_000:
         [p.take() for p in pools]
         time.sleep(0.05)
@@ -134,7 +167,7 @@ def main():
             x, options, worth = decisions(narrow, pools[1].batch(o.choose))
             with amp():
                 with torch.no_grad():
-                    want = old.chooser(look(x), old.lands, options)
+                    want = answer.scores(x, options)
                 scores = net.chooser(seen(widen(x, narrow.input, narrow.lands)), net.lands, options)
             b = chosen(scores, want, worth)
             (a + o.choose_weight * b).backward()

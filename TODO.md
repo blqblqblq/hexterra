@@ -152,18 +152,25 @@
          lakes, the others one or two rivers. Page: `images/random-boards.html`.
          100,000 boards take some 9 minutes of one thread.
   - The user, 30 Dec, 01:00: when step 5 is done, a further training may start on top of that
-    network without asking; how is decided from the results. No commit.
+    network without asking; how is decided from the results. Code and networks of this work may be committed and pushed (the user, 30 Dec).
     If the small network no longer improves: let it play games to train big5 on, for big6.
-  5. [ ] Running since 30 Dec, 00:40, in the same script, 4 hours, log `nets/small-maps.log`. Practise on all maps from real results (`live.py`): all five real boards (the user:
-         they must be in it) and random ones. Proposed: 16% each and 20% random.
-  - Judge it on random boards that it never practised on (the user). If it explains the
-    final lead there clearly worse than on random boards it did practise on, it learned
-    those by heart: then more random ones. Also good if it stays about even with step 3
-    on the original map.
+  5. [x] Done 30 Dec, 4 hours (`big/run-small-maps.sh`, log `nets/small-maps.log`): `live.py`
+         on all five real boards, 16% of the games each, and 20% on random ones. On one
+         look against small-maps-start: original 50.5% ±0.8, with tiles and landscapes
+         52.7% ±0.9, Fire & Ice 61.4% ±1.3 and 56.3% ±1.2, Loon Lakes 64.4% ±1.2, Fjords
+         64.3% ±1.4, random boards that it never practised on 60.1% ±0.8. It did not
+         learn boards by heart: it explains the lead no worse on new ones. On the new
+         boards it levelled off after some 100 minutes, so now it makes games for big6.
 - [ ] **Big6** (the user, 30 Dec): big5 has never seen the tiles, landscapes or other maps.
-      Give it the same inputs as small-maps (`grown(news=True)`, then `anywhere`, and unlearn
-      the original map with `anymap.py`), then learn from games of small-maps on all maps.
-      Big5 can't judge what is new to it, so there learn from real results, not its opinion.
+  1. [x] The same inputs as small-maps, with the same answers at first (30 Dec).
+  2. [ ] Unlearn the original map: `anymap.py ... --new-from nets/small-tiles/final.pt`. It copies
+         big5, and small-tiles where there are extra tiles or landscapes: there small-tiles
+         explains 71% of the final lead, big5 65%.
+  3. [ ] Games of small-maps on all maps: `sh big/run-small-maps-games.sh`, running since
+         30 Dec, 05:00; besides those the games it learned from itself, 7.2M positions.
+  4. [ ] Learn from both, some 8 hours. **Only start when the user is awake and agrees.** Not
+         built yet: `train.py --only-stock` does not know the wide form and all maps. Big5
+         can't judge what is new to it, so learn from real results, not its opinion.
 - [ ] **Look for the fairest board** (the user, 29 Dec), once a network plays any board
       well: let it play many games on each of many random boards and keep those where all
       14 factions score about equally. First measure the same on the five real boards,
