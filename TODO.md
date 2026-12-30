@@ -143,6 +143,9 @@
       a town at once. The user's plan: priest to water for the spade, no town in round 4, then
       the first favor tile is fire 2, which founds two towns in round 5. Played out 300 times:
       lead 8.0 +-0.4 against 2.1 +-0.4. Only waiting, with the priest to fire: 3.5 +-0.4.
+      Played by the user (`games/2026-12-30-dwarves-wait.json`, won 144 to 141) small-maps expected
+      a lead of about 0 until late in round 6, and it became 19.7. The jump of +10.7 is at the
+      town with F11: a turn earlier it did not see that the double dig and the town both fit.
       Before small3: make a new copy of `big` for its games, with the new rule for the
       second spade (`CLAUDE.md`) and the better ways to pay (`Payment` in `plan.rs`).
       A move that needs a follow-up the bot does not see looks worse here than it is.
