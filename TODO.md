@@ -110,9 +110,10 @@
         (Swarmlings, Witches, Auren, Nomads, Giants, Alchemists) it may be good, and it is
         undervalued. If only moves the bots like are learned from, the rest goes up and it
         is never built again. So `--openings 0.25` (big6's games have 0.1), all six about
-        equally often (now 3, 3, 2, 2, 1, 1). For the other eight it is bad: never forced.
-        The positions that follow get the same lessons, one move later too, and it is
-        always among the options big6 compares. The position before a forced one does not
+        equally often (now 3, 3, 2, 2, 1, 1). For the other eight it is bad, and the
+        networks know: never forced, and no longer always compared (`shorten` does that for
+        all factions now; the user, 30 Dec). For the six it always is. The positions that
+        follow get the same lessons, one move later too. The position before a forced one does not
         learn from what came after it, but from the best option. Per mix and per faction:
         what it thinks of the stronghold and how often it builds one by choice, next to
         small-maps.
