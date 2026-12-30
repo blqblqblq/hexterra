@@ -59,7 +59,9 @@ def compare(nets, layout, held):
     text = []
     x, t = split(layout, held)
     known, kinds = t[:, 8] != UNKNOWN, kind(layout, x)
-    for k, name in enumerate(PLACES if layout.atlas and len(layout.atlas.count) > 5 else KINDS):
+    names = [*(PLACES if layout.atlas and len(layout.atlas.count) > 5 else KINDS), "from people"]
+    kinds = kinds.masked_fill(people(layout, held), len(names) - 1)
+    for k, name in enumerate(names):
         some = known & (kinds == k)
         if some.sum() < 200:
             continue
@@ -76,6 +78,11 @@ def compare(nets, layout, held):
     return ", ".join(text)
 
 
+def people(layout, r):
+    """Records of games that began from a moment in one of people."""
+    return r[:, layout.input] & 2 > 0
+
+
 def usual(layout, x):
     """Positions that the network it began as plays well already: base games, in
     either turn order, or with more maps whatever is on the original one."""
@@ -84,18 +91,19 @@ def usual(layout, x):
     return (news(layout, x)[:, 8:10] == 0).all(1)
 
 
-def remind(old, layout, x, out):
+def remind(old, layout, x, out, r):
     """How far it is from the old network's judgement in those, which is
-    more precise than what one real result says."""
-    some = usual(layout, x).nonzero()[:, 0]
+    more precise than what one real result says. Not in games that began with
+    people: there is much in those that it does not know yet."""
+    some = (usual(layout, x) & ~people(layout, r)).nonzero()[:, 0]
     with torch.no_grad(), amp():
         want = old(x[some])[..., GROW]
     return (out[some][..., GROW] - want).square().mean(1).sum() / len(x)
 
 
-def remind_choice(old, layout, x, options, worth, scores):
+def remind_choice(old, layout, x, options, worth, scores, r):
     """The same for choosing in one look."""
-    some = usual(layout, x).nonzero()[:, 0]
+    some = (usual(layout, x) & ~people(layout, r)).nonzero()[:, 0]
     with torch.no_grad(), amp():
         want = old.chooser(old.before(x[some]), old.lands, options[some])
     known = worth[some] != UNKNOWN
@@ -238,20 +246,22 @@ def main():
                     for g in x.param_groups:
                         g["lr"] = g["top"] * pace
                 for _ in range(4):
-                    x, t2 = split(layout, positions.batch(o.batch))
+                    r = positions.batch(o.batch)
+                    x, t2 = split(layout, r)
                     with amp():
                         out = learn(x)
                     loss, e = errors(out, t2)
                     if o.remind:
-                        loss = loss + o.remind * remind(old, layout, x, out)
+                        loss = loss + o.remind * remind(old, layout, x, out, r)
                     loss.backward()
                     sums[0] += e.detach()
                     if looks.fill >= 10_000:
-                        x, options, worth = decisions(layout, looks.batch(o.choose))
+                        r = looks.batch(o.choose)
+                        x, options, worth = decisions(layout, r)
                         with amp():
                             scores = net.chooser(seen(x), net.lands, options)
                         c = choice(scores, worth)
-                        more = o.remind * remind_choice(old, layout, x, options, worth, scores) if o.remind else 0
+                        more = o.remind * remind_choice(old, layout, x, options, worth, scores, r) if o.remind else 0
                         (o.choose_weight * (c + more)).backward()
                         sums[1] += c.detach()
                     torch.nn.utils.clip_grad_norm_(net.parameters(), 1.0)

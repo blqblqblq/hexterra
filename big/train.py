@@ -752,14 +752,15 @@ def main():
                 out = learn(x)
             loss, e = errors(out, t)
             if o.remind:
-                loss = loss + o.remind * remind(old, layout, x, out)
+                loss = loss + o.remind * remind(old, layout, x, out, r)
             loss.backward()
             if choices and choices.fill > 20_000:
-                x, options, worth = decisions(layout, choices.batch(o.choose))
+                r = choices.batch(o.choose)
+                x, options, worth = decisions(layout, r)
                 with amp():
                     scores = net.chooser(compare(x), net.lands, options)
                 off = choice(scores, worth)
-                more = o.remind * remind_choice(old, layout, x, options, worth, scores) if o.remind else 0
+                more = o.remind * remind_choice(old, layout, x, options, worth, scores, r) if o.remind else 0
                 (o.choose_weight * (off + more)).backward()
                 error[1] += off.detach()
             torch.nn.utils.clip_grad_norm_(net.parameters(), 1.0)

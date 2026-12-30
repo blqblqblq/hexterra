@@ -11,6 +11,7 @@ pub mod bot;
 pub mod dataset;
 pub mod features;
 pub mod greedy;
+pub mod human;
 pub mod net;
 pub mod plan;
 pub mod search;

@@ -10,6 +10,7 @@ use super::arena::{config, random_factions, Report, SPLITS};
 use super::bot::*;
 use super::dataset;
 use super::features::{raw_dense, Features, DENSE};
+use super::human::Human;
 use super::net::*;
 use super::plan::{plans, Plan};
 use super::search::{pick, study, Budget, Settings};
@@ -118,6 +119,8 @@ const POINT: f32 = 64.0;
 const UNKNOWN: i16 = i16::MIN;
 /// Flags of a record.
 const JUDGE: u8 = 1;
+/// The game began from a moment in one of people.
+const PEOPLE: u8 = 2;
 const HELD: usize = 50;
 
 /// Like the 0.85 per own decision in `train`, but per decision of anyone.
@@ -1196,6 +1199,9 @@ pub struct Solo {
     /// Network 0 only judges, and the first rival, a fast one, plays. In a
     /// fifth of the games one or two seats go to the other rivals and these.
     pub guests: Option<Vec<Arc<Net>>>,
+    /// Games of people, and the share of the games that begin from a moment in
+    /// one of those: another one each time, and it goes on in its own way.
+    pub human: Option<(Human, f32)>,
     pub how: Practice,
     pub fade: [Duration; 2],
     pub chunk: usize,
@@ -1226,6 +1232,8 @@ struct Game {
     cut: bool,
     /// Whether it began with one.
     forced: bool,
+    /// What a person did in the position it began from.
+    person: Vec<Move>,
     flags: u8,
 }
 
@@ -1242,6 +1250,32 @@ const GUEST: u8 = 64;
 const SHARP: f32 = 1.0;
 
 impl Game {
+    /// Begins from a moment in a game of people. Of those with a number that
+    /// `HELD` divides, only games to judge by.
+    fn follow(&mut self, human: &Human, judged: bool) {
+        let game = loop {
+            let k = self.rng.below(human.len());
+            if judged == k.is_multiple_of(HELD) && human.turns(k) > 0 {
+                break k;
+            }
+        };
+        let turn = self.rng.below(human.turns(game));
+        let Some((state, person)) = human.moment(game, turn) else { return };
+        (self.state, self.person) = (state, person);
+        self.flags |= PEOPLE;
+        (self.opening, self.task, self.forced) = (None, None, false);
+        // Who was the last to move matters little; what it was worth is not
+        // known yet, see `decide`.
+        let last = (state.to_move() + self.rng.below(4)) % 4;
+        self.steps.push(Step { again: true, ..Step::new(state, last, false) });
+    }
+
+    /// Whether it still has to become clear what the position it began from is
+    /// worth.
+    fn unknown(&self) -> bool {
+        self.since == 0 && self.steps.last().is_some_and(|x| x.guess.is_none())
+    }
+
     /// Before a move is made: is it what someone had to do?
     fn tried(&mut self, k: usize) {
         let done = |x: &Try| x.seat == self.state.to_move() && x.done(&self.options[k]);
@@ -1297,7 +1331,8 @@ pub fn solo(
         let state = State::new(&cfg, &mut rng);
         let opening = Opening::draw(&state, o.how.openings, &mut rng);
         let task = if judged { None } else { Try::draw(&cfg, o.how.tries, &mut rng) };
-        Game {
+        let from = o.human.as_ref().filter(|x| (rng.below(1000) as f32) < 1000.0 * x.1);
+        let mut game = Game {
             state,
             opening,
             task,
@@ -1318,8 +1353,13 @@ pub fn solo(
             rng,
             steps: vec![],
             options: vec![],
+            person: vec![],
             flags: if judged { JUDGE } else { 0 },
+        };
+        if let Some((human, _)) = from {
+            game.follow(human, judged);
         }
+        game
     };
     let mut games: Vec<Game> = (0..o.tables).map(deal).collect();
     let (mut next, mut files, mut done) = (o.tables, [0; 2], [vec![], vec![]]);
@@ -1516,6 +1556,7 @@ fn list(o: &Solo, g: &mut Game, own: bool) {
     g.full = !own
         || g.who[g.state.to_move()] == 0
             && (o.sparse == 1
+                || g.unknown()
                 || g.opening.is_some()
                 || !g.steps.is_empty() && g.since == 0 && g.rng.below(2) == 0
                 || g.rng.below(o.sparse) == 0);
@@ -1558,6 +1599,13 @@ fn shorten(g: &mut Game, values: &[f32], top: usize, extra: usize) {
             );
         }
     }
+    // What a person did there, so that it learns what those see and it does not.
+    if g.unknown() && !g.person.is_empty() {
+        let same = |k: &usize| same_choice(g.options[*k].moves(), &g.person);
+        if !order.iter().any(same) {
+            order.extend(more.iter().copied().find(same));
+        }
+    }
     if s.extra || s.landscapes {
         more.retain(|k| !order.contains(k));
         for kind in 0..NEW_KINDS {
@@ -1573,6 +1621,14 @@ fn shorten(g: &mut Game, values: &[f32], top: usize, extra: usize) {
         }
     }
     g.options = order.iter().map(|&k| g.options[k]).collect();
+}
+
+/// Whether moves that a person made begin with those of a plan, whatever was
+/// converted for them.
+fn same_choice(plan: &[Move], person: &[Move]) -> bool {
+    let counts = |m: &&Move| !matches!(m, Move::Burn | Move::Convert(_));
+    let mut person = person.iter().filter(counts);
+    plan.iter().filter(counts).all(|m| person.next() == Some(m))
 }
 
 /// The options that the network must judge, as inputs.
@@ -1612,7 +1668,7 @@ fn decide<'a>(g: &mut Game, said: &mut impl Iterator<Item = &'a [f32]>, out: &mu
     }
     let vp = |s: &State, q: usize| s.players()[q].vp as f32;
     let last = if g.since == 0 { g.steps.last_mut() } else { None };
-    if let Some(Step { guess: Some(was), surprise, .. }) = last {
+    if let Some(Step { guess, surprise, .. }) = last {
         // Is the best option as good as this position promised?
         let lead = |s: &State, x: &[[f32; 2]; 4]| {
             margin(s, seat) + x[seat][0]
@@ -1621,11 +1677,16 @@ fn decide<'a>(g: &mut Game, said: &mut impl Iterator<Item = &'a [f32]>, out: &mu
         let leads = g.options.iter().zip(&guesses).map(|(p, x)| lead(&p.after, x));
         let best = ranked(&leads.collect::<Vec<_>>())[0];
         let (after, x) = (&g.options[best].after, &guesses[best]);
-        if (lead(after, x) - lead(&g.state, was)).abs() > SURPRISE {
-            *surprise = Some(std::array::from_fn(|q| {
-                let win = if after.is_over() { won(after, q) } else { x[q][1] };
-                [x[q][0] + vp(after, q) - vp(&g.state, q), win]
-            }));
+        let worth = std::array::from_fn(|q| {
+            let win = if after.is_over() { won(after, q) } else { x[q][1] };
+            [x[q][0] + vp(after, q) - vp(&g.state, q), win]
+        });
+        match guess {
+            None => *guess = Some(worth),
+            Some(was) if (lead(after, x) - lead(&g.state, was)).abs() > SURPRISE => {
+                *surprise = Some(worth)
+            }
+            _ => {}
         }
     }
     let k = t.sample(&mut g.rng, g.temperature, 0.02);

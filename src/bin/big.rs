@@ -5,6 +5,7 @@ use hexterra::ai::{
     arena::{CLOCKWISE, EXTRA, LANDSCAPES, MAP},
     big,
     bot::Bot,
+    human,
     net::Net,
     train::Play,
 };
@@ -50,6 +51,9 @@ big solo DIR [options]      the big network plays itself, answering on stdin;
   --guests A.net,B.net      the big network only judges and the first rival
                             plays; the others and these join a fifth of the
                             games
+  --human FILE              games begin from a moment in one of these games of
+                            people, made by `human`
+  --from-human X            that share of them (default 1, all)
   --rivals N                N other networks answer too and have two seats in
                             half of the games (0)
 big label FILE [options]    positions for a small network to copy the big one's
@@ -149,6 +153,13 @@ fn run() -> Result<(), String> {
     let random = decimal(take("--random"), 0.2)?;
     let maps = boards.is_some().then_some(random);
     let how = big::Practice { area, keep, openings, again, mix, tries, trace, maps };
+    let human = match take("--human") {
+        Some(path) => {
+            Some(human::Human::load(Path::new(&path)).map_err(|e| format!("{path}: {e}"))?)
+        }
+        None => None,
+    };
+    let from_human = decimal(take("--from-human"), 1.0)?;
     let count = number(take("--count"), 100_000)?;
     let look = take("--look");
     let rival_look = take("--rival-look");
@@ -246,6 +257,7 @@ fn run() -> Result<(), String> {
                 sparse,
                 rivals,
                 guests,
+                human: human.map(|x| (x, from_human)),
                 how,
                 fade,
                 chunk,

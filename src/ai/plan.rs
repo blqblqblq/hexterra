@@ -25,14 +25,14 @@ pub struct Plan {
 }
 
 impl Plan {
-    fn new(s: &State) -> Plan {
+    pub(super) fn new(s: &State) -> Plan {
         Plan { after: *s, moves: [Move::Stop; MAX_MOVES], len: 0 }
     }
     pub fn moves(&self) -> &[Move] {
         &self.moves[..self.len as usize]
     }
     /// Plays `m`; false if the plan has become too long.
-    fn play(&mut self, m: Move) -> bool {
+    pub(super) fn play(&mut self, m: Move) -> bool {
         if self.len as usize == MAX_MOVES {
             return false;
         }

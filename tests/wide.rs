@@ -76,6 +76,7 @@ fn games_on_all_maps() {
         sparse: 10,
         rivals: 0,
         guests: None,
+        human: None,
         how,
         fade: [Duration::ZERO, Duration::from_secs(60)],
         chunk: 200,

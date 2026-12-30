@@ -18,11 +18,12 @@ Written 29 Dec 2026 from the code and the logs.
 | `src/ai/plan.rs` | `plans`: every sensible complete decision (a `Plan`: action, conversions, follow-ups) |
 | `src/ai/features.rs` | inputs of the small `.net` networks; its dense part is also input of the `.pt` ones |
 | `src/ai/big.rs` | everything of the `.pt` networks on the Rust side: inputs, options, practice games, matches, the link to Python |
+| `src/ai/human.rs` | games of people: `rebuild` works out the moves, `Human::moment` gives a position from one |
 | `src/ai/search.rs` | reading ahead, `Memory` (what is kept between turns), `advise` (Show best move) |
 | `src/ai/bot.rs` | `Bot::parse`: names such as `FILE@200,width=8` |
 | `src/ai/arena.rs` | matches; `config()` is the game setup of ALL training and matches |
 | `src/ai/net.rs`, `train.rs`, `dataset.rs`, `greedy.rs` | the old small networks, their training, the hand-written yardstick |
-| `src/bin/big.rs`, `ai.rs`, `board.rs` + `board.html`, `src/main.rs` | the programs; `USAGE` at the top of each lists its options |
+| `src/bin/big.rs`, `ai.rs`, `human.rs`, `board.rs` + `board.html`, `src/main.rs` | the programs; `USAGE` at the top of each lists its options |
 | `big/model.py` | the network: `Layout`, `Block`, `Chooser`, `Far` (unused), `BigNet` |
 | `big/train.py` | trains from real results of games; also `Pool`, `Solo`, `load`, `save`, `play`, used by the others |
 | `big/small.py` | trains a small transformer to copy a bigger one |
@@ -30,6 +31,7 @@ Written 29 Dec 2026 from the code and the logs.
 | `big/boards.py` | what a network gets to know about a map: `Atlas`, tables on the card; `widen` |
 | `big/anymap.py` | turns a network that knows the original map by heart into one that takes the map as input |
 | `big/play.py` | a network plays itself and saves games, without learning; `--boards --mix --quick` as in `live.py` |
+| `big/humans.py` | the monthly files of terra.snellman.net in a short form, without names |
 | `big/match.py`, `serve.py`, `label.py` | a match; answers for boards and `ai`; positions for copying into a `.net` |
 | `examples/` | `jumps` (surprises), `pace` (lines per second), `persistent`, `digging`, `bench`, `boards` (a page of random boards) |
 
@@ -185,6 +187,25 @@ The three kinds of extra tiles have one input: all in play or none.
   `stop` in its own folder.
 - The scripts `big/run-*.sh` hold the exact commands and end with the final matches.
 
+### Games of people (30 Dec)
+- `D:/hexterra/human`: `events/` has the 166 monthly files of terra.snellman.net,
+  `games.txt` what `humans.py` keeps of them (71,000 games of four), `rebuilt.txt` what
+  `human` makes of that: six lines a game, the last one the moves (their number in the
+  list of legal ones, so a change to the order of `legal_moves` spoils the file; then
+  run `human` again, an hour).
+- The files tell per player and turn what was done and the points, and where was built,
+  but not which building was upgraded, bridges, cults or conversions. `rebuild` keeps the
+  40 ways that fit best, turn by turn. Where none fits, the player gets some goods or
+  ground (`richer`, some 4 times a game). Of the games since 2020 40% come out whole,
+  mostly within 3 points of the real result; the others stop somewhere, on average after 112 turns.
+- Before 2020 priests sent to a cult were not written down: guessed.
+- Two things that site allows and the engine does not: spades on one hex that do not make
+  it your colour, with a dwelling on another in the same action; and Mermaids founding a
+  town across the river right after their action. Only `rebuild` allows them (`Part`).
+- `big solo --human FILE` (`play.py --human`): every game begins at a moment of one of
+  those. Bit 2 of the flags of a record marks them; training reports them as "from
+  people" and does not `--remind` there.
+
 ## Programs and their copies
 
 `big/*.exe` are copies of the built `big` program, not in git. The first five
@@ -199,6 +220,7 @@ have the old format (679, 724, 1209), the others the new one (710, 755, 1240).
 | `big-full.exe` | `imitate --full` | small2-full |
 | `big-tiles.exe` | new format, `--map`, `--extra-tiles`, `--landscapes`, `--mix`, `--tries`, `--trace` | small-tiles, `live.py` |
 | `big-maps.exe` | `boards`, `--wide`, `--boards`, `--random` | small-maps, `anymap.py` |
+| `big-human.exe` | `solo --human` | `run-small-maps-people.sh` |
 
 Use `--exe big/big-maps.exe` for matches (`--map NAME`, `--boards FILE`); it works for all networks, old ones too. Give a new copy its own name instead of
 replacing one that a script uses.
@@ -233,5 +255,5 @@ by side with `--test NAME`. `memory_gives_advice` in `big` fails every time sinc
 least 29 Dec (`kept.size() > 1`, not looked into yet). Per file:
 `rules` (53 tests, one small position per rule), `random` (whole random games with checks,
 also with extra tiles and landscapes), `replay` (two real games from Snellman's site),
-`ai` (plans, `.net` networks, search), `big` (inputs, practice games, matches,
+`human` (one real game rebuilt), `ai` (plans, `.net` networks, search), `big` (inputs, practice games, matches,
 `Memory`; without a graphics card), `wide` (all maps and random boards), `board` (maps, masks and random boards).

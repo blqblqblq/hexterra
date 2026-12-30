@@ -640,6 +640,7 @@ fn solo_games(again: f32, sparse: usize, rivals: usize, guests: bool, mix: bool)
         sparse,
         rivals,
         guests: guests.then(|| vec![Arc::new(Net::new(&mut Rng::new(2)))]),
+        human: None,
         how: Practice {
             area: 1.0,
             keep: 3,

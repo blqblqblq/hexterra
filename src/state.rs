@@ -2283,6 +2283,13 @@ impl State {
         }
     }
 
+    /// Ends the turn of a player who had one more action than the rules give:
+    /// for games from elsewhere, see `ai::human`.
+    pub(crate) fn end_action(&mut self) {
+        self.actions_left -= 1;
+        self.settle();
+    }
+
     fn next_turn(&mut self) {
         let n = self.n as usize;
         let mut k = self.order[..n].iter().position(|&s| s == self.cur).unwrap();

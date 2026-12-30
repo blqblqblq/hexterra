@@ -62,6 +62,8 @@ a.add_argument("--mix", action="store_true", help="games with and without the ex
 a.add_argument("--tries", type=float, default=0, help="share of those with something new in which a player must try that")
 a.add_argument("--trace", type=float, help="what is left of the real result after each move")
 a.add_argument("--quick", action="store_true", help="choose in one look with a `Scorer`, for a network that plays alone")
+a.add_argument("--human", type=Path, help="games of people, made by `human`: every game begins from a moment in one of those")
+a.add_argument("--from-human", type=float, default=1, help="share of the games that do")
 a.add_argument("--clockwise", action="store_true", help="the old turn order")
 o = a.parse_args()
 torch.cuda.set_per_process_memory_fraction(o.memory)
@@ -80,6 +82,8 @@ if o.mix:
     cmd += ["--mix", "--tries", o.tries]
 if o.trace:
     cmd += ["--trace", o.trace]
+if o.human:
+    cmd += ["--human", o.human, "--from-human", o.from_human]
 if o.boards:
     cmd += ["--wide", "--boards", o.boards, "--random", o.random]
 # Below normal priority, so that the computer stays usable.

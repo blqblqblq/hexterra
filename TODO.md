@@ -67,35 +67,23 @@
 - [ ] Big4, `sh big/run4.sh`: this recipe for a night, with 25% forced games and
       15% that begin again at or before a surprise. Ready; waits for the user's go.
 - [ ] Later, on its own: a higher `LAMBDA` (0.98).
-- [ ] **Practice games that start from positions of strong human players** (the
-      user likes it, 28 Dec; after big5). Bots avoid what they undervalue, so they
-      never learn what it is worth, and matches between bots don't show it. Take
-      moments from all rounds of human games, let the bots play on, and learn only
-      from what follows; not the humans' moves or results. Mix with normal games.
-      Found (29 Dec): terra.snellman.net/data/events has all finished games per
-      month as JSON, up to now, with a summary per player: what happened in which
-      of their turns (dwellings, upgrades, priests, favor, town and passing
-      tiles), but not which building was upgraded. The full logs are under
-      /game/, which robots.txt closes to programs: ask the owner. So the idea: let
-      bots play rounds 1 to 3 within such a summary (as with forced openings),
-      then freely. Ask before downloading; leave out player names.
-      Checked further (29 Dec): the files also give the hex of every dwelling,
-      per round and in the order of building (`location`), and the points,
-      power, digging, towns and tiles per turn. Missing: which building was
-      upgraded, where bridges are, cult steps, conversions, digging without
-      building, the exact order of moves. So first try to rebuild 100 games
-      with the engine, with points and power per turn as the check.
-      Whole archive: 3.6 GB, about 200,000 games. With 4 players, the original
-      map, the 14 base factions and nobody dropped: some 70,000, but nearly all
-      use the extra tiles (town, bonus and temple scoring tiles). Without
-      those: about 4,000 (2,600 to 5,900), mostly 2014 to 2016, and only some
-      1,000 (250 to 2,000) with the order of passing. From a sample of 1,698.
-      With the extra tiles in the engine (29 Dec) all 70,000 fit but for some
-      1,700 with the final scoring of Fire & Ice.
-      Allowed: the site's manual (/usage/, 8.1) asks not to fetch games one by
-      one by program and to use these monthly files instead. For full logs, ask
-      the owner for one file. Board Game Arena's terms forbid it altogether.
-      Judge it by the jumps in the user's own saved games too, not only by matches.
+- [ ] **Practice games that start from positions of people** (the user, 28 and 30 Dec).
+      Bots avoid what they undervalue, so they never learn what it is worth, and
+      matches between bots don't show it. The worry: there are only some 71,000
+      games, so big6 could learn those by heart. So:
+      1. [x] Rebuild the games of four from Snellman's monthly files (30 Dec): 71,000, on
+             average 112 of some 140 turns each. How: `CODE.md`, "Games of people".
+      2. [x] Small-maps begins at a random turn of a random game, and plays on in its
+             own way: `sh big/run-small-maps-people.sh`. What the people did later and
+             how it ended is not used, so every position has a result of its own. The
+             move of the person is among the options compared. 8M moments to begin from,
+             some 3M games: none is used often.
+      3. [ ] Big6 learns from about 8M such positions next to those of small-maps' own
+             games. Its log has a separate number for "from people", on games kept apart.
+      4. [ ] Judge it by the jumps in the user's own saved games too, not only by matches.
+      Not used: the final scoring of Fire & Ice, games in which somebody dropped out,
+      and factions of the expansion. Player names are left out. Full logs are closed to
+      programs on that site; Board Game Arena's terms forbid it altogether.
 - [x] **Teach a network the extra tiles, the special landscapes and both turn orders**
       (the user, 29 Dec). Built that evening: inputs, codes for the moves, mixed practice
       games, forced tries, and playing while learning (`big/live.py`; how it works is in
