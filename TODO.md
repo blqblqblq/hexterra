@@ -163,14 +163,22 @@
          boards it levelled off after some 100 minutes, so now it makes games for big6.
 - [ ] **Big6** (the user, 30 Dec): big5 has never seen the tiles, landscapes or other maps.
   1. [x] The same inputs as small-maps, with the same answers at first (30 Dec).
-  2. [ ] Unlearn the original map: `anymap.py ... --new-from nets/small-tiles/final.pt`. It copies
-         big5, and small-tiles where there are extra tiles or landscapes: there small-tiles
-         explains 71% of the final lead, big5 65%.
+  2. [x] Done 30 Dec in two hours: `sh big/run-big6-start.sh`, log `nets/big6-start.log`. It
+         copies big5, and small-tiles where there are extra tiles or landscapes: there
+         small-tiles explains 71% of the final lead, big5 65%. On one look against big5,
+         original base game, 50.3% ±1.1, with its own 4 50.2% ±1.3; against small-tiles with
+         tiles and landscapes 50.5% ±1.1; against small-maps on Fjords 39.0% ±1.6, as it has
+         only seen the original map.
   3. [ ] Games of small-maps on all maps: `sh big/run-small-maps-games.sh`, running since
          30 Dec, 05:00; besides those the games it learned from itself, 7.2M positions.
-  4. [ ] Learn from both, some 8 hours. **Only start when the user is awake and agrees.** Not
-         built yet: `train.py --only-stock` does not know the wide form and all maps. Big5
-         can't judge what is new to it, so learn from real results, not its opinion.
+  4. [ ] Learn from both, some 8 hours: `sh big/run-big6.sh`, from big6-start, log
+         `nets/big6.log`. **Only start when the user is awake and agrees.** Tried for 25
+         minutes on 30 Dec, resuming too. It learns from real results, as big5 can't judge what
+         is new to it. `--remind 30`: on the original map it also stays close to what big6-start
+         thinks. After 10 minutes the part of the lead it explained there was 0.3 points under
+         big6-start with it, 0.7 without; on the other maps it made no difference (one try
+         each). It may also hold it back there: if big6 does not beat big5 on the original
+         map, go on with less.
 - [ ] **Look for the fairest board** (the user, 29 Dec), once a network plays any board
       well: let it play many games on each of many random boards and keep those where all
       14 factions score about equally. First measure the same on the five real boards,

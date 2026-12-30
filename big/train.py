@@ -295,7 +295,7 @@ def judge(net, layout, held):
     how far off what really followed is, in the lead, for this network and the
     one that played; and how far off the points for area are."""
     sums, n, m = torch.zeros(4, device="cuda"), 0, 0
-    for r in held.split(4096):
+    for r in held.split(512 if net.shape.get("maps") else 4096):  # the tables of maps take much of the card
         x, t = split(layout, r)
         with amp():
             out = net(x)
@@ -487,6 +487,11 @@ def main():
     a.add_argument("--teacher-positions", type=Path, help="folder for the teacher's (default: the same)")
     a.add_argument("--stock", type=Path, nargs="*", default=[], help="folders with games of big networks to learn from as well")
     a.add_argument("--only-stock", action="store_true", help="no games during the training: learns from the stock alone, all of it in turn")
+    a.add_argument("--boards", type=Path, help="the stock is on all maps, with these random boards (`--wide`); --from must take the map as input. Matches are then "
+                   "against --from and --beat, on one look, with extra tiles and landscapes")
+    a.add_argument("--beat", type=Path, help="another network to play against then")
+    a.add_argument("--remind", type=float, default=0, help="with --boards, on the original map: how much what the network it began as thinks counts "
+                   "besides the results (30 in live.py)")
     a.add_argument("--hours", type=float, default=8)
     a.add_argument("--dim", type=int, default=256)
     a.add_argument("--layers", type=int, default=8)
@@ -534,7 +539,13 @@ def main():
     # When the card is full, everything becomes many times slower. Below this
     # limit it reuses memory first.
     torch.cuda.set_per_process_memory_fraction(o.memory)
-    layout = Layout(o.exe)
+    if o.boards and not (o.only_stock and o.start_from):
+        sys.exit("--boards needs --only-stock and --from")
+    if o.remind and not o.boards:
+        sys.exit("--remind needs --boards")
+    if o.boards:
+        from live import compare as explains, remind, remind_choice  # which imports this file
+    layout = Layout(o.exe, wide=bool(o.boards), boards=o.boards)
     o.out.mkdir(parents=True, exist_ok=True)
     folder = o.positions or o.out / "positions"
     lessons = o.teacher_positions or folder
@@ -592,6 +603,7 @@ def main():
             threading.Thread(target=p.watch, daemon=True).start()
 
         old = load(o.start_from, layout) if o.start_from else None
+        beat = load(o.beat, layout) if o.beat else None
         if old:
             net = old.grown(layout, far=o.far, order=o.order).train()
         else:
@@ -662,6 +674,7 @@ def main():
                  spent=time.time() - start, mix=mix, opts=[x.state_dict() for x in opts])
 
         def report(match):
+            begun = time.time()
             text = f"{(time.time()-start)/60:7.1f} {done/1e6:7.1f}M"
             text += f" {quick.total/1e6:5.1f}M {pools[-1].total/1e6 if solo else 0:5.2f}M | {error[0].item()/max(count,1):6.2f}"
             for p in pools:
@@ -672,7 +685,16 @@ def main():
                 e = missed(average, layout, torch.cat(choices.held))
                 text += f" | {choices.total/1e6:5.2f}M {error[1].item()/max(count,1):.3f}, {e[0]:.2f} {e[1]:.2f}"
             text += brake()
-            if match:
+            if o.boards and quick.held:
+                nets = [average, old] + [beat] * bool(beat)
+                text += " | explains, it, the one it began as, the one to beat: " + explains(nets, layout, torch.cat(quick.held))
+            if match and o.boards:
+                all = ["--wide", "--extra-tiles", "--landscapes"]
+                for what, more in ("original", all), ("fjords", [*all, "--map", "fjords"]), ("new boards", [*all, "--boards", o.boards]):
+                    for name, rival in ("start", old), ("to beat", beat):
+                        if rival:
+                            text += f" | {what}, {name}: " + told(play(average, layout, o.exe, rival, helper, o.setups, own=1, more=more))
+            elif match:
                 text += " | " + told(play(average, layout, o.exe, o.rival, helper, o.setups))
                 if choices and choices.fill:
                     for k in (4, 1):
@@ -680,7 +702,7 @@ def main():
                         text += f"; own {k}: " + told(r)
                 if old:
                     text += "; " + told(play(average, layout, o.exe, old, helper, o.setups))
-            print(text, flush=True)
+            print(f"{text} | this took {time.time() - begun:.0f} s", flush=True)
 
         while True:
             part = (time.time() - start) / total
@@ -698,13 +720,16 @@ def main():
             with amp():
                 out = learn(x)
             loss, e = errors(out, t)
+            if o.remind:
+                loss = loss + o.remind * remind(old, layout, x, out)
             loss.backward()
             if choices and choices.fill > 20_000:
                 x, options, worth = decisions(layout, choices.batch(o.choose))
                 with amp():
                     scores = net.chooser(compare(x), net.lands, options)
                 off = choice(scores, worth)
-                (o.choose_weight * off).backward()
+                more = o.remind * remind_choice(old, layout, x, options, worth, scores) if o.remind else 0
+                (o.choose_weight * (off + more)).backward()
                 error[1] += off.detach()
             torch.nn.utils.clip_grad_norm_(net.parameters(), 1.0)
             for x in opts:

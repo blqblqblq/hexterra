@@ -263,6 +263,7 @@ class Sites(nn.Module):
 
 
 class BigNet(nn.Module):
+    one_map = False  # with `maps`: whether all positions of a batch are on the same one, which saves much memory
     def __init__(self, layout, dim=256, layers=8, heads=8, hidden=None, outlook=0, answers=2, chooses=False, far=False, order=False, news=False, maps=False):
         super().__init__()
         self.shape = dict(dim=dim, layers=layers, heads=heads, hidden=hidden or 4 * dim)
@@ -496,7 +497,7 @@ class BigNet(nn.Module):
             shared = shared + self.news_shared(rest.to(shared.dtype))[:, None]
         if self.shape.get("maps"):
             which = x[:, -4].long() + 256 * x[:, -3].long() + 65536 * x[:, -2].long()
-            place, nears, real = self.sites(which)
+            place, nears, real = self.sites(which[:1] if self.one_map else which)
             t = torch.cat([hexes + place, torch.cat([players, shared.to(players.dtype)], 1) + self.place], 1)
         else:
             t, nears = torch.cat([hexes, players, shared.to(players.dtype)], 1) + self.place, self.near

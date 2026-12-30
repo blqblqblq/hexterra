@@ -19,3 +19,5 @@ nets/*/*
 !nets/small-tiles/final.pt
 !nets/small-maps-start/final.pt
 !nets/small-maps/final.pt
+!nets/big6-start/final.pt
+!nets/big6/final.pt

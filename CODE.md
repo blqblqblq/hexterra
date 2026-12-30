@@ -58,6 +58,7 @@ Written 29 Dec 2026 from the code and the logs.
 | big3, big3-openings, big4 | 256 | 8 | 8 | 7.8M | no |
 | big5 | 256 | 8 | 8 | 7.8M | yes |
 | small1, small2, small2-full, small-tiles (with `news`) | 128 | 4 | 4 | 1.2M | yes |
+| big6-start (with `news` and `maps`) | 256 | 8 | 8 | 7.5M | yes |
 | small-maps-start, small-maps (with `news` and `maps`) | 128 | 4 | 4 | 1.1M | yes |
 
 All use the same code and files, so anything made for `big` works for `small`.
@@ -120,7 +121,8 @@ The three kinds of extra tiles have one input: all in play or none.
 - `Atlas` works out per map, from land, river and colours: `pair`, what two hexes are to
   each other (distance, shipping, bridge: 208 kinds), and `facts`, 63 counts of what is
   around a hex. 102,000 maps take 5 seconds and 1.2 GB on the card. `Sites` in `model.py`
-  makes `place` and `near` from those. Tokens of hexes that are not there are 0 and hidden.
+  makes `place` and `near` from those, per position; that table takes most of the memory, so
+  judge few positions at once (512). `BigNet.one_map`: all positions are on one map, one table. Tokens of hexes that are not there are 0 and hidden.
 - `BigNet.anywhere` turns a network into such a one with the same answers: what does not
   follow from the inputs stays on top (`by_heart`, `heart` 1 to 0) while `anymap.py` fades it out.
 - Random boards: `D:/hexterra/boards/random-1.bin`, 102,000 (`big boards FILE --count N --seed 1`).
@@ -148,6 +150,11 @@ The three kinds of extra tiles have one input: all in play or none.
 | `big/small.py` | what a stronger network thinks; no results | small1, small2, small2-full |
 | `ai train` | as the first, on the processor | the `.net` networks |
 
+- `train.py --boards FILE` (with `--only-stock --from`): the saved games are on all maps, in
+  the wide form (big6). Its log says per kind of map which part of the lead it explains, next
+  to the network it began as and the one of `--beat`; its matches are on one look. It learns
+  about 2,000 positions a second; a report takes 80 seconds, its matches at least 5 minutes.
+  `--remind` is as in `live.py`, for whatever is on the original map.
 - `train.py --only-stock --stock FOLDER` learns from saved games only (big5);
   `--from FILE` goes on from a network and keeps its size (only done with big ones
   so far); `--order` adds that input.

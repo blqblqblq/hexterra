@@ -131,6 +131,7 @@ def main():
     old, answer = (Teacher(began, other, narrow, fast) for fast in (False, True))
     ready = began.grown(narrow, order=True, news=True)
     net, average = ready.anywhere(wide).train(), ready.anywhere(wide).requires_grad_(False)
+    net.one_map = average.one_map = True  # the original
     opts = optimizers(net, "muon", o.rate, 0.01)
     note(o.stock, f"- {time.strftime('%F')}: training of `{o.out.as_posix()}`, only to copy `{o.start.as_posix()}` in these positions")
     pools = Pool(narrow, o.stock, "solo", 1_500_000, 40_000, "pos"), Pool(narrow, o.stock, "solo", 700_000, 20_000, "look")

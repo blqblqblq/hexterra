@@ -43,6 +43,7 @@ that they need not be looked up again (the user, 29 Dec). Keep it up to date too
 | small-tiles (29 Dec), 2 hours from small2-full on its own games; the first that knows the extra tiles and landscapes | `nets/small-tiles/final.pt` | On one look against small2-full: base game 50.3% ±0.9, clockwise 51.1% ±0.9, extra tiles 72.5% ±1.0, landscapes 56.1% ±1.0, both 77.4% ±1.0 |
 | small-maps-start (30 Dec), half an hour from small-tiles: sees the map as an input instead of knowing it by heart | `nets/small-maps-start/final.pt` | On one look against small-tiles: base game 49.0% ±0.8, tiles and landscapes 51.0% ±0.9 |
 | **small-maps** (30 Dec), 4 hours from that on its own games on all maps; the one for any board, with everything new | `nets/small-maps/final.pt` | On one look against small-maps-start: original 50.5% ±0.8 (new things 52.7% ±0.9), other real maps 56% to 64%, unknown random boards 60.1% ±0.8. Against small-tiles on the original: 50.9% ±0.8, new things 51.9% ±0.9 |
+| big6-start (30 Dec), 2 hours from big5: the same strength, but it sees the map as an input, and knows the extra tiles and landscapes from small-tiles | `nets/big6-start/final.pt` | On one look, original map: 50.3% ±1.1 against big5, 50.5% ±1.1 against small-tiles with new things. On Fjords 39.0% ±1.6 against small-maps: it has not practised on other maps. Big6 begins from it |
 
 - `nets/small-tiles-first` is a run stopped after 33 minutes: it forgot the base game (44.4%).
 - **Small networks** (`.net`, `src/ai/net.rs`): 467k weights, run on the

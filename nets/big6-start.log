@@ -1,0 +1,41 @@
+2026-12-30 05:09 7.46 million weights
+minutes  learned  by heart | error while learning | on games kept apart, without what it knows by heart, and nets/big5/final.pt where there are two numbers
+W1230 05:09:32.373000 25652 .venv\Lib\site-packages\torch\_inductor\utils.py:1806] [1/2] Not enough SMs to use max_autotune_gemm mode
+    5.0     0.4M      92% | 20.423 0.0634 | lead off by 5.41, explains 59.6% 69.7% | same choice 75.1%, costs 0.47 0.25
+   10.3     0.9M      83% | 13.873 0.0463 | lead off by 5.42, explains 59.3% 69.7% | same choice 75.9%, costs 0.45 0.25
+   15.5     1.4M      74% | 12.200 0.0403 | lead off by 5.40, explains 59.5% 69.7% | same choice 75.9%, costs 0.45 0.24
+   20.8     1.9M      65% | 11.106 0.0361 | lead off by 5.38, explains 59.6% 69.7% | same choice 76.2%, costs 0.45 0.25
+   26.1     2.4M      57% | 10.517 0.0338 | lead off by 5.44, explains 59.4% 69.7% | same choice 76.3%, costs 0.45 0.25
+   31.3     2.9M      48% | 9.867 0.0320 | lead off by 5.43, explains 59.4% 69.7% | same choice 76.6%, costs 0.44 0.25
+   36.6     3.4M      39% | 9.516 0.0304 | lead off by 5.29, explains 60.0% 69.7% | same choice 77.0%, costs 0.43 0.25
+   41.9     3.9M      30% | 8.973 0.0289 | lead off by 5.15, explains 60.6% 69.7% | same choice 77.8%, costs 0.42 0.25
+   47.2     4.3M      21% | 8.721 0.0279 | lead off by 4.87, explains 61.7% 69.7% | same choice 78.2%, costs 0.40 0.25
+   52.4     4.8M      13% | 8.540 0.0273 | lead off by 4.34, explains 63.5% 69.7% | same choice 79.6%, costs 0.37 0.25
+   57.7     5.3M       4% | 8.392 0.0272 | lead off by 3.32, explains 66.5% 69.7% | same choice 82.0%, costs 0.32 0.25
+   63.0     5.8M       0% | 8.348 0.0274 | lead off by 1.91, explains 69.2% 69.7% | same choice 85.7%, costs 0.28 0.25
+   68.3     6.3M       0% | 7.717 0.0250 | lead off by 1.51, explains 69.7% 69.7% | same choice 86.9%, costs 0.27 0.25
+   73.5     6.8M       0% | 7.003 0.0226 | lead off by 1.45, explains 69.8% 69.7% | same choice 87.2%, costs 0.26 0.25
+   78.8     7.3M       0% | 6.569 0.0207 | lead off by 1.43, explains 69.9% 69.7% | same choice 87.7%, costs 0.26 0.25
+   84.1     7.8M       0% | 6.313 0.0194 | lead off by 1.41, explains 69.9% 69.7% | same choice 88.0%, costs 0.26 0.25
+   89.4     8.3M       0% | 5.903 0.0180 | lead off by 1.39, explains 69.9% 69.7% | same choice 88.2%, costs 0.26 0.25
+   94.6     8.8M       0% | 5.549 0.0169 | lead off by 1.37, explains 69.9% 69.7% | same choice 88.1%, costs 0.25 0.25
+   99.9     9.3M       0% | 5.368 0.0161 | lead off by 1.37, explains 69.9% 69.7% | same choice 88.3%, costs 0.25 0.25
+  105.2     9.7M       0% | 5.209 0.0155 | lead off by 1.36, explains 69.9% 69.7% | same choice 88.3%, costs 0.26 0.25
+  110.5    10.2M       0% | 5.119 0.0151 | lead off by 1.36, explains 69.9% 69.7% | same choice 88.4%, costs 0.26 0.25
+  115.7    10.7M       0% | 5.145 0.0151 | lead off by 1.36, explains 69.9% 69.7% | same choice 88.3%, costs 0.26 0.25
+  120.1    11.1M       0% | 5.202 0.0153 | lead off by 1.36, explains 69.9% 69.7% | same choice 88.4%, costs 0.26 0.25
+2026-12-30 07:09 done
+== one look, 07:09
+-- against big5, original, base game
+nets\big6-start\final.pt against nets/big5/final.pt, choosing from its own 1: 1200 games
+  wins 50.3% ±1.1, 130.1 to 129.8, area 11.3 to 11.2 (50% is even)
+-- against big5, the same with its own 4
+nets\big6-start\final.pt against nets/big5/final.pt, choosing from its own 4: 900 games
+  wins 50.2% ±1.3, 129.1 to 129.5, area 11.0 to 10.8 (50% is even)
+-- against small-tiles, original, tiles and landscapes
+nets\big6-start\final.pt against nets/small-tiles/final.pt, choosing from its own 1: 1200 games
+  wins 50.5% ±1.1, 131.9 to 131.6, area 11.6 to 11.7 (50% is even)
+-- against small-maps, fjords, tiles and landscapes
+nets\big6-start\final.pt against nets/small-maps/final.pt, choosing from its own 1: 600 games
+  wins 39.0% ±1.6, 128.7 to 133.6, area 11.4 to 11.9 (50% is even)
+Wed Dec 30 07:21:40 RST 2026
