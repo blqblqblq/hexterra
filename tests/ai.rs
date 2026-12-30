@@ -386,6 +386,98 @@ fn points_can_be_paid_with() {
     assert!(digging > 50 && others > 1000, "{digging} {others}");
 }
 
+/// What converting changes: power in the third and second bowl, priests,
+/// workers, coins and points.
+type Goods = [i32; 6];
+
+fn can_pass(s: &State) -> bool {
+    let mut legal = MoveList::new();
+    s.legal_moves(&mut legal);
+    legal.iter().any(|m| matches!(m, Move::Pass(_)))
+}
+
+/// All that a player can have after converting, in any way.
+fn converted(from: Goods, points: bool, room: i32) -> std::collections::HashSet<Goods> {
+    let (mut all, mut todo) = (std::collections::HashSet::new(), vec![from]);
+    while let Some(g) = todo.pop() {
+        if g.iter().any(|&x| x < 0) || g[2] > room || !all.insert(g) {
+            continue;
+        }
+        let ways: [Goods; 7] = [
+            [1, -2, 0, 0, 0, 0],
+            [-1, 0, 0, 0, 1, 0],
+            [-3, 0, 0, 1, 0, 0],
+            [-5, 0, 1, 0, 0, 0],
+            [0, 0, -1, 1, 0, 0],
+            [0, 0, 0, -1, 1, 0],
+            [0, 0, 0, 0, 1, -1],
+        ];
+        let ways = &ways[..6 + points as usize];
+        todo.extend(ways.iter().map(|w| std::array::from_fn(|k| g[k] + w[k])));
+    }
+    all
+}
+
+/// No plan pays in a way that leaves less of something, and more of nothing,
+/// than another way to pay for the same.
+#[test]
+fn payments_waste_nothing() {
+    let mut rng = Rng::new(9);
+    let (mut list, mut seen, mut mixed) = (vec![], 0, 0);
+    for _ in 0..12 {
+        let mut s = State::new(&config(random_factions(&mut rng)), &mut rng);
+        while !s.is_over() {
+            // With little of everything, so that there is much to convert.
+            let seat = s.to_move();
+            if s.phase == Phase::Actions && s.pending().is_none() && can_pass(&s) {
+                let mut poor = s;
+                let p = poor.player_mut(seat);
+                p.workers = p.workers.min(rng.below(4) as u8);
+                p.coins = p.coins.min(rng.below(5) as u16);
+                p.priests = p.priests.max(rng.below(4) as u8).min(7 - p.priests_out);
+                p.vp = 3;
+                let p = poor.players()[seat];
+                let goods = |p: &Player| -> Goods {
+                    let [_, two, three] = p.bowls.map(i32::from);
+                    let (pr, w, c) = (p.priests as i32, p.workers as i32, p.coins as i32);
+                    [three, two, pr, w, c, p.vp as i32]
+                };
+                let room = 7 - p.priests_out as i32;
+                let all = converted(goods(&p), p.faction == hexterra::data::ALCHEMISTS, room);
+                plans(&poor, &mut list);
+                for plan in &list {
+                    let moves = plan.moves();
+                    let free = |m: &Move| matches!(m, Move::Burn | Move::Convert(_));
+                    let n = moves.iter().take_while(|m| free(m)).count();
+                    if n == 0 || n == moves.len() || matches!(moves[n], Move::Pass(_)) {
+                        continue;
+                    }
+                    let price = poor.price(moves[n]);
+                    let mut paid = poor;
+                    moves[..n].iter().for_each(|&m| paid.apply(m));
+                    let left = goods(&paid.players()[seat]);
+                    let enough = |g: &Goods| {
+                        g[0] >= price.power as i32
+                            && g[2] >= price.priests as i32
+                            && g[3] >= price.workers as i32
+                            && g[4] >= price.coins as i32
+                    };
+                    assert!(enough(&left));
+                    let better = |g: &&Goods| **g != left && (0..6).all(|k| g[k] >= left[k]);
+                    let other = all.iter().filter(|g| enough(g)).find(better);
+                    assert!(other.is_none(), "{:?} from {:?}: {other:?}", moves, goods(&p));
+                    let has = |c: Conv| moves[..n].contains(&Move::Convert(c));
+                    mixed += (has(Conv::PriestToWorker) && has(Conv::PowerToCoin)) as usize;
+                    seen += 1;
+                }
+            }
+            plans(&s, &mut list);
+            s = list[rng.below(list.len())].after;
+        }
+    }
+    assert!(seen > 1000 && mixed > 100, "{seen} payments, {mixed} mixed");
+}
+
 /// Ready power can be converted before passing. In the last round all of it is.
 #[test]
 fn power_can_be_converted_before_passing() {

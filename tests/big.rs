@@ -254,7 +254,8 @@ fn openings_are_forced() {
     assert_eq!(early(0.0), (0, 0));
     // Players who pick their own factions, in a quarter of the games, are free.
     let (n, real) = early(1.0);
-    assert!(n > 15 && (35..56).contains(&real), "{n} {real}");
+    // 32 to 47 of the 60 with other seeds.
+    assert!(n > 15 && (28..56).contains(&real), "{n} {real}");
 }
 
 /// Answers like a network that expects nothing further for anyone.

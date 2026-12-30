@@ -15,7 +15,7 @@ Written 29 Dec 2026 from the code and the logs.
 | `src/board.rs` | maps as 128-bit masks, `MAPS`, colours, bridges |
 | `src/builder.rs` | random boards: `random_map`, the rules in `flaw` (the real boards pass them), 5 ms per board on one thread; `big boards FILE` writes many to a file |
 | `src/moves.rs` | `Move` (4 bytes) and its text form |
-| `src/ai/plan.rs` | `plans`: every sensible complete decision (a `Plan`: action, conversions, follow-ups) |
+| `src/ai/plan.rs` | `plans`: every sensible complete decision (a `Plan`: action, conversions, follow-ups). `Payment::cover` finds at most three ways to pay for an action (`First`), four for Alchemists; since 30 Dec none that is simply worse than another (`payments_waste_nothing` tries them all) |
 | `src/ai/features.rs` | inputs of the small `.net` networks; its dense part is also input of the `.pt` ones |
 | `src/ai/big.rs` | everything of the `.pt` networks on the Rust side: inputs, options, practice games, matches, the link to Python |
 | `src/ai/human.rs` | games of people: `rebuild` works out the moves, `Human::moment` gives a position from one |

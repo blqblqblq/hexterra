@@ -131,7 +131,6 @@ fn each_payable(s: &State, seat: usize, save: bool, emit: &mut dyn FnMut(&[Move]
     }
     let mut buf = MoveList::new();
     rich.legal_moves(&mut buf);
-    let mut last = Payment::default();
     for &m in buf.iter() {
         if matches!(m, Move::Burn | Move::Convert(_)) || !useful(s, seat, m) {
             continue;
@@ -149,14 +148,17 @@ fn each_payable(s: &State, seat: usize, save: bool, emit: &mut dyn FnMut(&[Move]
                 emit(pay.moves());
             }
         }
-        for first in [First::Power, First::Goods] {
+        let mut ways = [Payment::default(); 3];
+        for (k, first) in [First::Power, First::Goods, First::Priests].into_iter().enumerate() {
             let mut pay = Payment::default();
-            if !pay.cover(p, price, first) || first == First::Goods && pay.moves() == last.moves() {
+            if !pay.cover(p, price, first) {
                 break;
             }
-            last = pay;
             pay.push(m);
-            emit(pay.moves());
+            if ways[..k].iter().all(|w| w.moves() != pay.moves()) {
+                emit(pay.moves());
+            }
+            ways[k] = pay;
             if pay.len == 1 {
                 break; // nothing had to be converted
             }
@@ -167,10 +169,11 @@ fn each_payable(s: &State, seat: usize, save: bool, emit: &mut dyn FnMut(&[Move]
         if p.faction == ALCHEMISTS
             && pay.cover(p, price, First::Points)
             && pay.moves().contains(&Move::Convert(Conv::VpToCoin))
-            && pay.moves() != last.moves()
         {
             pay.push(m);
-            emit(pay.moves());
+            if ways.iter().all(|w| w.moves() != pay.moves()) {
+                emit(pay.moves());
+            }
         }
     }
 }
@@ -310,9 +313,13 @@ fn useful(s: &State, seat: usize, m: Move) -> bool {
 /// What a payment uses up first.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum First {
+    /// For coins before workers: a coin takes 1 power and a worker 3, while a
+    /// priest is worth one of either.
     Power,
     /// Spare priests and workers.
     Goods,
+    /// Spare priests for workers, power for coins.
+    Priests,
     /// For coins only; Alchemists.
     Points,
 }
@@ -342,7 +349,6 @@ impl Payment {
         }
     }
     fn cover(&mut self, p: &Player, need: Price, first: First) -> bool {
-        let goods_first = first == First::Goods;
         let [_, mut two, mut three] = p.bowls;
         let (mut w, mut c, mut pr, mut vp) = (p.workers, p.coins, p.priests, p.vp);
         let need_c = need.coins as u16;
@@ -366,9 +372,13 @@ impl Payment {
             self.push(Move::Convert(Conv::PowerToPriest));
             pr += 1;
         }
+        // Power kept for the coins that goods or points do not pay.
+        let points = if first == First::Points { vp.max(0) as u16 } else { 0 };
+        let coins = need_c.saturating_sub(c).saturating_sub(points);
         while w < need.workers {
             let goods = pr > need.priests;
-            if goods && (goods_first || spare < 3) {
+            let goods_first = matches!(first, First::Goods | First::Priests);
+            if goods && (goods_first || (spare as u16) < 3 + coins) {
                 pr -= 1;
                 self.push(Move::Convert(Conv::PriestToWorker));
             } else if spare >= 3 {
@@ -385,7 +395,7 @@ impl Payment {
             if points && first == First::Points {
                 vp -= 1;
                 self.push(Move::Convert(Conv::VpToCoin));
-            } else if goods && (goods_first || spare == 0) {
+            } else if goods && (first == First::Goods || spare == 0) {
                 if w == need.workers {
                     pr -= 1;
                     w += 1;
