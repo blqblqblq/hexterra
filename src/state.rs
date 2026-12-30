@@ -139,7 +139,6 @@ pub enum Pending {
         count: u8,
         /// Whether a dwelling may still be built with these spades. Not on the
         /// second hex of an action, nor after placing the special landscape.
-        /// Halflings choose which of their hexes gets it.
         build: bool,
         /// In an action, so more spades can be bought, but only for the first
         /// hex: as long as `build` holds.
@@ -2099,8 +2098,8 @@ impl State {
                 let need = self.seats[i].spades_for(hex, self.color_of(hex), color);
                 let paid = (extra || self.tunnels_free(i)) && self.pay_skip(i, hex, fresh, tunnel);
                 if count > need {
-                    // The second hex gets no dwelling, except for Halflings.
-                    let build = build && !now && (!extra || self.loose_spades);
+                    // Only the first hex can get a dwelling.
+                    let build = build && !now && self.loose_spades;
                     let count = count - need;
                     let fresh = if now { hex } else { fresh };
                     let tunnel = if paid { hex } else { tunnel };

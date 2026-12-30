@@ -561,16 +561,47 @@ fn second_hex_gets_only_the_leftover_spade() {
     }
 }
 
-/// Halflings pick any one of the hexes of their three spades for a dwelling.
+/// Halflings may build on any one of the hexes of their three spades. They have
+/// to start with that one, which loses nothing: of the looser rule, where any
+/// hex can get the dwelling, every outcome is still there that leaves at most
+/// one hex in a foreign colour.
 #[test]
-fn halflings_choose_where_to_build() {
-    let mut s = start(&[HALFLINGS, GIANTS]);
-    put(&mut s, 0, "E3", TRADING);
-    ["E2", "E4", "F2"].iter().for_each(|h| paint(&mut s, h, BLACK)); // 1 spade each
-    go(&mut s, up("E3", STRONGHOLD));
-    go(&mut s, dig("E2", BROWN, false));
-    go(&mut s, dig("E4", BROWN, true));
-    assert!(can(&s, dig("F2", BROWN, false)) && !can(&s, dig("F2", BROWN, true)));
+fn halflings_build_on_their_first_hex() {
+    let ends = |loose: bool| {
+        let mut s = start(&[HALFLINGS, GIANTS]);
+        put(&mut s, 0, "E3", TRADING);
+        put(&mut s, 0, "A7", DWELLING);
+        // No open home terrain, or it could be dug away and back.
+        let open = s.land[BROWN as usize] & !s.occupied;
+        s.land[BROWN as usize] &= !open;
+        s.land[BLACK as usize] |= open;
+        s.loose_spades = loose;
+        let before = s.land;
+        go(&mut s, up("E3", STRONGHOLD));
+        let (mut todo, mut ends) = (vec![s], std::collections::HashSet::new());
+        while let Some(s) = todo.pop() {
+            if !matches!(s.pending(), Some(Pending::Spades { .. })) {
+                let p = &s.players()[0];
+                let foreign = (0..7).filter(|&c| c != BROWN as usize);
+                let foreign = foreign.map(|c| (s.land[c] & !before[c]).count_ones()).sum::<u32>();
+                if foreign <= 1 {
+                    ends.insert((s.land, p.all, p.workers, p.coins, p.vp));
+                }
+                continue;
+            }
+            for m in legal(&s) {
+                if matches!(m, Move::Transform { .. } | Move::Stop) {
+                    let mut next = s;
+                    next.apply(m);
+                    todo.push(next);
+                }
+            }
+        }
+        ends
+    };
+    let (strict, loose) = (ends(false), ends(true));
+    assert!(strict.len() > 100);
+    assert!(strict == loose, "{} and {} outcomes", strict.len(), loose.len());
 }
 
 /// Only one tunnel per action, but the hex it led to stays in reach.

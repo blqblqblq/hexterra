@@ -1022,7 +1022,7 @@ fn question(s: &State) -> String {
                 g => format!("A neighbour built. Gain {g} power for {} VP?", g - 1),
             }
         }
-        Some(Pending::Spades { count, build: false, extra: true, .. }) => {
+        Some(Pending::Spades { count, build: false, .. }) if s.phase == Phase::Actions => {
             format!("Use what is left on another hex, without a dwelling ({count} left)")
         }
         Some(Pending::Spades { count, .. }) => format!("Use your spades ({count} left)"),

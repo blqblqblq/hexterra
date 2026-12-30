@@ -144,8 +144,8 @@ How the engine handles situations that players often ask about:
   terrain while spades are left, and there is one tunnel or carpet per action.
 - With two spades from one action, the second hex only gets the spade that is
   left: no bought ones and no dwelling, as in the rulebook. (Snellman's site
-  allows both.) With the three spades of the Halflings' stronghold the dwelling
-  may come on any one of the hexes.
+  allows both.) The three spades of the Halflings' stronghold work the same way:
+  start with the hex that gets the dwelling.
 - Spades score when used. (Snellman's site also scores spades that are given up.)
 - Terraforming always takes the short way round the colour wheel.
 - Mermaids may found a town across a river hex at any time in their own turn.
