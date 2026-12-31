@@ -1,8 +1,9 @@
 # hexterra
 
-A fast rules engine for the Terra Mystica base game: 14 factions, 2 to 5
-players, all six rounds and final scoring. Unofficial and rules only: no
-artwork and no text from the rulebook. No dependencies.
+A fast rules engine for Terra Mystica: the base game with 14 factions, 2 to 5
+players, all six rounds and final scoring, and if you like the extra tiles of the
+small expansions, the special landscapes and other maps. Unofficial and rules
+only: no artwork and no text from the rulebook. No dependencies.
 
 It comes with bots that taught themselves the game by self-play, for four
 players, and a board in the browser to play against them. Looking for a Terra
@@ -12,15 +13,30 @@ want help with something? [Open an issue](https://github.com/blqblqblq/hexterra/
 This is a hobby project in full swing, built together with Claude, so things
 change often. `TODO.md` and `CLAUDE.md` are its working notes.
 
-| Bot | File | Runs on |
-|---|---|---|
-| hour 8, a small network | `nets/run2/final.net` | any processor |
-| big3, a transformer: the best so far | `nets/big3/final.pt` | NVIDIA graphics card, with PyTorch |
+| Bot | File | Knows | Runs on |
+|---|---|---|---|
+| **big6**, 7.5 million weights: the best judge of a position | `nets/big6/final.pt` | any map, extra tiles, landscapes | NVIDIA graphics card, with PyTorch |
+| **small-maps**, 1.1 million weights: about as strong at first sight, and quicker | `nets/small-maps/final.pt` | the same | the same |
+| **hour 8**, a small network of an older kind | `nets/run2/final.net` | the base game on the original map | any processor |
 
-Without reading ahead, big3 wins about 76% of its games against hour 8 (50% is
-even, two seats each). The author considers himself a decent Terra Mystica
-player and often loses to the bots when they get 1 second of thinking time per
-decision on an RTX 3060, although he still wins at times :)
+How strong they are without reading ahead, as the share of games won with two
+seats each (50% is even; give or take 1 or 2):
+
+| Match | Won |
+|---|---|
+| small2-full, a forerunner of small-maps, against hour 8, base game | 84% |
+| small-maps, against small-tiles, which is even with small2-full, base game | 51% |
+| big6 against small-maps, original map with extra tiles and landscapes | 54% |
+| the same on the other four real maps | 61% to 65% |
+| the same on random maps that neither had seen | 66% |
+
+In the first two matches both play the move that looks best at once. In the last
+three both judge the position after each of their four best moves. That is where
+big6 is better: at first sight the two are about even.
+
+The author considers himself a decent Terra Mystica player and often loses to the
+bots when they get 1 second of thinking time per decision on an RTX 3060,
+although he still wins at times :)
 
     cargo run --release --bin hexterra -- play --players 3 --bots 2
     cargo run --release --bin hexterra -- play --factions witches,giants
@@ -33,7 +49,7 @@ Add `--target-dir "$env:TEMP\hexterra"` after `run` or `test`.
 
 ## As a library
 
-`State` is 880 bytes of plain `Copy` data. `legal_moves` fills a reusable
+`State` is 960 bytes of plain `Copy` data. `legal_moves` fills a reusable
 buffer and `apply` plays a move; neither allocates. Copy the state to search
 ahead. `src/lib.rs` has a complete example.
 
@@ -41,15 +57,24 @@ ahead. `src/lib.rs` has a complete example.
 - `data.rs`   every number in the game: factions, tiles, costs
 - `moves.rs`  the 4-byte `Move` type and its text form
 - `state.rs`  move generation, rules, scoring
+- `builder.rs`  random maps that follow the rules of the real ones
+
+`CODE.md` describes the rest of the code.
 
 ## Play on a board in the browser
 
     cargo run --release --bin board -- --bot nets/run2/final.net
 
+or with a network for the graphics card (see "The big networks" for what it needs):
+
+    cargo run --release --bin board -- --bot nets/big6/final.pt
+
 Then open http://localhost:7878. You play one seat against three bots. Click
 an outlined hex to see what you can do there. Moves you can only afford by
 converting first are offered with the conversions included. The page is served
 to this computer only. `--think 3` gives the bots three seconds per decision.
+For a new game you choose the map, your seat, and whether the extra tiles and the
+special landscapes are in play.
 
 Tick "Bots step by step" to make the bots wait before each of their turns until
 you press "Next move" (or N). "Restart this game" starts over with the same
@@ -62,13 +87,16 @@ network expects, and what it would have preferred to each of your choices.
 "Show best move" compares your options by reading ahead from each of them, for
 a minute at most (`--hint 30` for half of that).
 
-## Computer players
+## Small networks, on the processor
 
     cargo run --release --bin ai -- train --minutes 60 --out nets/mine
     cargo run --release --bin ai -- match nets/mine/final.net greedy
     cargo run --release --bin hexterra -- play --players 4 --bots 3 --bot nets/mine/final.net
 
-Everything under `src/ai` is for four players. A bot lists every sensible way
+These were the first bots. The big networks below are much stronger, but these
+need no graphics card, and an hour of training already gives one that plays.
+
+All bots are for four players. A bot lists every sensible way
 to finish the current decision, values each resulting position and plays the
 best. That is all it does in plain training. At play time a trained network also
 reads ahead: `--think SECONDS` in `play` and `board`, or `FILE@200` in `match`
@@ -155,7 +183,8 @@ How the engine handles situations that players often ask about:
 
 With `--extra-tiles`, in `play` and `sim`, these join the other tiles, as in most
 competitive games online. The `board` has them by default (`--no-extra-tiles`
-leaves them out). Of the networks only small-tiles has learned them.
+leaves them out). Of the networks here small-tiles, small-maps and big6 have learned
+them, and the landscapes.
 
 - Town tiles: 11 points (one copy); 4 points and a step of shipping, or a longer
   carpet for Fakirs and nothing more for Dwarves (two copies); 2 points, 2 keys
@@ -185,36 +214,87 @@ follows the rule sheet; where that leaves room:
 - When Nomads take the coin, Cultists count that as declined power.
 
 With `--map fire-ice-1`, `fire-ice-2`, `loon-lakes` or `fjords` in the same three
-programs, or the list for a new game on the page, you play on another map. The
-bots only trained on the original one. A big network is adapted to the map
-without training and still plays well; small ones play clearly worse there.
+programs, or the list for a new game on the page, you play on another map. Small-maps
+and big6 get the map as an input, and practised on all of these and on 100,000
+random ones. Big networks from before that are adapted to a map without training
+and still play well; the small ones for the processor play clearly worse there.
 
-Not included: other expansions, faction auctions.
+Not included: other expansions, and bidding for factions. Matches between networks
+can start with the points that an auction would give, see below.
 
-## The big network
+## The big networks
 
-    sh big/run2.sh
+Transformers that are trained on the graphics card and are meant to play well
+without reading ahead. big6 has 7.5 million weights in 8 layers; small-maps has the
+same design with 1.1 million in 4 layers.
 
-A transformer of 7 million weights that is trained on the graphics card and is
-meant to play well without reading ahead. `big/model.py` is the network,
-`big/train.py` trains it, and `src/ai/big.rs` with `src/bin/big.rs` play the
-games. Unlike the small network it sees who owns every building, where bridges
-are, what each player can reach and how far their area could grow.
+<img src="images/big-network.png" width="600" alt="Diagram of the big network: up to 80 land hexes, 4 players and the rest become up to 85 tokens, which go through 8 transformer layers. The map is an input too: what is around each hex, and what every two hexes are to each other. One part then judges the position with 5 answers per player, the other scores all possible moves at once.">
 
-<img src="images/big-network.png" width="600" alt="Diagram of the big network: 77 land hexes, 4 players and the rest become 82 tokens, which go through 8 transformer layers. One part then judges the position with 5 answers per player, the other scores all possible moves at once.">
+There are two ways to use one:
 
-It learns from two kinds of games: very many quick ones by a small network, the
-teacher, and games in which it plays itself. Only few positions of each game are
-used, or it learns them by heart. Every five minutes the state is saved in
-`latest.pt`. A file called `pause` next to it makes the training save and stop;
-the same script goes on from there.
+- **One look:** it scores all possible moves at once, from the position before the
+  move.
+- **Judging:** it looks at the position after a move, and predicts for every player
+  the points still to come, the chance of winning, and the area and cults at the end.
 
-`big/match.py` lets the result play against a bot or another big network: a
-small network picks eight options, the big one chooses from them (`--top 0`:
-from all). On the board it plays as `--bot BIG.pt+SMALL.net`.
+Together they are strongest: one look picks four moves, judging picks the best of
+those. On the board the bots also read ahead with it.
 
-It needs its own Python with `torch` (CUDA), `numpy` and `triton-windows`, and
-the program that plays the games:
+Unlike the networks for the processor these see who owns every building, where
+bridges are, what each player can reach and how far their area could grow. Up to
+big5 they knew the original map by heart. Since then the map is an input, so that
+one network plays on any map: what lies around every hex, and for every two hexes
+their distance, the shipping needed and whether a bridge fits.
 
+### What they need
+
+Their own Python with PyTorch, run from this folder, and the program that plays the
+games:
+
+    python -m venv big\.venv
+    big\.venv\Scripts\pip install torch --index-url https://download.pytorch.org/whl/cu126
+    big\.venv\Scripts\pip install numpy triton-windows
     cargo build --release --bin big
     copy target\release\big.exe big\big.exe
+
+The board and `ai match` only need the first three lines.
+
+### Matches
+
+Two networks, two seats each. `--own 4` lets both judge the best four of their one
+look, `--own 1` is that look alone. `--map`, `--extra-tiles` and `--landscapes` work
+here too:
+
+    big\.venv\Scripts\python.exe big\match.py nets/big6/final.pt nets/small-maps/final.pt `
+      --helper nets/run3/stopped.net --own 4 --setups 100
+
+Up to four different ones at a table, each with its own goal if you like. `strong=10`
+lets the strongest opponent count more, `win=1` plays only for the chance of winning,
+`town=5` finds every town worth 5 extra points. With `--auction` everyone starts
+with the points that an auction would give, by what the networks think of the seats:
+
+    big\.venv\Scripts\python.exe big\party.py nets/big6/final.pt,look=4 nets/big6/final.pt,look=4,win=1 `
+      nets/small-maps/final.pt --setups 100 --auction --exe big/big.exe
+
+### Training
+
+A network learns from games that networks played: from how those ended, or from
+what a stronger network thinks of the positions in them. Only few positions of each
+game are used, or it learns the games by heart.
+
+| Program | What it does |
+|---|---|
+| `big/play.py` | a network plays itself and saves the positions; a stronger one can judge them |
+| `big/train.py` | learns from the results of games: big1 to big6 |
+| `big/live.py` | the same, while it plays those games itself: small-maps |
+| `big/small.py`, `big/lessons.py` | a small network learns what a big one thinks |
+| `big/anymap.py` | turns a network that knows one map by heart into one for any map |
+| `big/humans.py`, `src/bin/human.rs` | work out games of people, to start practice games from |
+
+The scripts `big/run-*.sh` hold the exact commands of every training, and the logs in
+`nets/` how it went. They keep games on a `D:` drive and use copies of `big.exe`
+under other names (see `CODE.md`), so change those first. The state is saved
+regularly; a file called `pause` next to it makes most of them save and stop, and the
+same script goes on from there.
+
+`big/model.py` is the network, and `src/ai/big.rs` with `src/bin/big.rs` play the games.

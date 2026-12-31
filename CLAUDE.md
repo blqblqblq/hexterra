@@ -59,8 +59,9 @@ that they need not be looked up again (the user, 29 Dec). Keep it up to date too
   `nets/big3/final.pt` (8 options for the first position, 4 when reading ahead).
   Older big networks need a small one for that:
   `nets/big2/final.pt+nets/run3/stopped.net`; this works for big3 too.
-- Diagram of the big network: `images/hexterra_big_network_architecture_full.png`
-  (made 27 Dec, big3 and big4). Update it when `big/model.py` changes shape.
+- Diagram of the big network (big6), also in the README: `images/big-network.png`, drawn by
+  `images/big-network.py` (how is at its top). Update it when `big/model.py` changes shape.
+  `images/hexterra_big_network_architecture_full.png` is the old one, of big3 and big4.
 
 ## Saved games
 `games/*.json` is what the board's `/state` says. `board --game FILE` opens one,
