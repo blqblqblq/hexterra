@@ -82,7 +82,7 @@ def party(nets, guests, layout, exe, setups=300, seed=1, threads=8, tables=512, 
 def tables(names, games):
     """What came out, as text."""
     t, n = Table(), len(names)
-    for setup, who, _, points, towns, area, _ in games:
+    for setup, who, _, points, towns, area, *_ in games:
         top = max(points)
         shares = [(x == top) / points.count(top) for x in points]
         for i, a in enumerate(who):
@@ -111,7 +111,7 @@ def tables(names, games):
 def factions(games):
     """How well every faction does, best first."""
     t = Table()
-    for setup, _, which, points, towns, area, starts in games:
+    for setup, _, which, points, towns, area, starts, *_ in games:
         for i, f in enumerate(which):
             t.add(("lead", f), setup, points[i] - (sum(points) - points[i]) / 3)
             t.add(("points", f), setup, points[i])
@@ -120,6 +120,18 @@ def factions(games):
     order = sorted((f for f in range(14) if t("lead", f)), key=lambda f: -t("lead", f)[0])
     return "\n".join(f"{FACTIONS[f]:16} lead {t('lead', f)[0]:+6.1f} ±{t('lead', f)[1]:.1f}  points {t('points', f)[0]:6.1f}  began with {t('starts', f)[0]:4.1f}  wins {100 * t('wins', f)[0]:5.1f}% ±{100 * t('wins', f)[1]:.1f}"
                      for f in order)
+
+
+def strongholds(names, games):
+    """How often every network builds the stronghold of a faction in round 1, and ever."""
+    t = Table()
+    for setup, who, which, *_, rounds in games:
+        for a, f, r in zip(who, which, rounds):
+            t.add(("first", a, f), setup, r == 1)
+            t.add(("ever", a, f), setup, r > 0)
+    show = lambda a, f: f"{100 * t('first', a, f)[0]:5.0f}%{100 * t('ever', a, f)[0]:5.0f}%" if t("first", a, f) else "          -"
+    lines = ["stronghold in round 1, and in the whole game", " " * 16 + "".join(f"{x[:13]:>14}" for x in names)]
+    return "\n".join(lines + [f"{FACTIONS[f]:16}" + "".join(f"{show(a, f):>14}" for a in range(len(names))) for f in range(14)])
 
 
 def main():
@@ -137,6 +149,7 @@ def main():
     a.add_argument("--boards", type=Path)
     a.add_argument("--save", type=Path)
     a.add_argument("--factions", action="store_true", help="also how well every faction does")
+    a.add_argument("--strongholds", action="store_true", help="also how often everyone builds their stronghold in round 1")
     o = a.parse_args()
     exe = str(o.exe.resolve())
     layout, base = Layout(exe, o.map, wide=True, boards=o.boards), Layout(exe)
@@ -165,6 +178,8 @@ def main():
     print(tables(names, games), flush=True)
     if o.factions:
         print("\n" + factions(games), flush=True)
+    if o.strongholds:
+        print("\n" + strongholds(names, games), flush=True)
 
 
 if __name__ == "__main__":

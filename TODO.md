@@ -127,6 +127,12 @@
       First compare on the same stock, an hour each: usual, one move later, half and half,
       and with real results. Judge by: jumps per own move, points and lead off per round,
       and matches.
+      Done (31 Dec, logs `nets/small3-*.log`, `nets/results/small3-mixes.txt`): all four beat
+      small-maps, 57 to 59% over four kinds of matches (+-0.7), and are even with each other on
+      one look. With their own 4 the one that also learned real results wins most: 27.8% +-0.9
+      on the original and 25.7% +-0.8 on new boards, where 25% is even. It also expects the least
+      too few points and is closest about the lead before round 1. So the full training goes on
+      from small3-real with mix 1,1,1: `sh big/run-small3-more-games.sh`, `sh big/run-small3.sh`.
       The good ones of the four are all kept (`nets/small3-now`, `-later`, `-both`, `-real`; 4.5 MB each).
 - [ ] **A fixed group of opponents for every new network** (the user, 31 Dec): is it better in
       general, or only against the one before it? Matches against each of the four small3 mixes
@@ -135,8 +141,7 @@
       original map, big5 and small2-full. Every network the same setups, on the original map and on
       new random boards; one table of all against all. Better in general is: ahead of the one before
       it against most of the others too. Start with the four themselves once they are done.
-      Now a match has only two networks at a table; with three or four different ones it
-      would be closer to a real game (not built).
+      At one table with `big/party.py`.
 - [ ] **Auction starts are the default from 31 Dec on** (the user: that is how the game is generally
       played; every network must be able to play with it). Practice games of new trainings:
       `--starts 0.75`: three quarters begin with the points that an auction gives, by what the
@@ -170,7 +175,8 @@
              largest area (built 31 Dec: `Taste` in `src/ai/taste.rs`, `--taste town=5`). Known from big2: up to 1 point per
              building costs nothing, 2 or more makes it weaker, and the style is gone once the nudge
              fades. So here it stays on, in training and in matches, and the one look learns the choices
-             with it. The points it expects include the extra ones, so that it plans for them. Watch that they do not become too weak:
+             with it. `sh big/run-styles.sh` trains both, one that plays to win, one for which the
+             strongest opponents count more, and one with the usual goal to compare with. The points it expects include the extra ones, so that it plans for them. Watch that they do not become too weak:
              beating a bad player says little.
 - [ ] **Who is right where the user and the network disagree** (the user, 30 Dec). Copying
       the user's games would be learned by heart (664 decisions). Instead `examples/disagree.rs`

@@ -35,7 +35,7 @@ Written 29 Dec 2026 from the code and the logs.
 | `big/lessons.py` | trains a small network with what a big one thinks of positions now and one move later, and real results (small3) |
 | `big/play.py` | a network plays itself and saves games, without learning; `--boards --mix --quick` as in `live.py` |
 | `big/humans.py` | the monthly files of terra.snellman.net in a short form, without names |
-| `big/party.py` | up to four different networks at a table, each with its own goal: `A.pt B.pt,look=4,strong=10`; `--auction`, `--factions` |
+| `big/party.py` | up to four different networks at a table, each with its own goal: `A.pt B.pt,look=4,strong=10`; `--auction`, `--factions`, `--strongholds` (how often who builds it in round 1) |
 | `big/match.py`, `serve.py`, `label.py` | a match; answers for boards and `ai`; positions for copying into a `.net` |
 | `examples/` | `jumps` (surprises), `climb` (whether what a network expects rises during a game, on instinct or reading ahead), `disagree` (plays out a person's move and the network's favourite from saved games, to see who was right), `pace` (lines per second), `persistent`, `digging`, `bench`, `boards` (a page of random boards) |
 
@@ -201,7 +201,9 @@ The three kinds of extra tiles have one input: all in play or none.
 - Every run: `nets/NAME.log`, `nets/NAME/final.pt`, `latest.pt` to go on from, copies
   `at-MIN.pt`. Pause: a file `pause` in `nets/NAME`. Making games stops at a file
   `stop` in its own folder.
-- The scripts `big/run-*.sh` hold the exact commands and end with the final matches.
+- The scripts `big/run-*.sh` hold the exact commands and end with the final matches. Small3:
+  `run-small3-games.sh`, `run-small3-mixes.sh`, `run-small3-more-games.sh`, `run-small3.sh` (log
+  `nets/small3-full.log`); styles: `run-goals.sh` (no training), `run-styles.sh`.
 
 ### Goals and auction starts (31 Dec)
 - `--taste` of `big solo` (`play.py`, `live.py`) and per network in `party.py`: `town=X`, `area=X`

@@ -1,0 +1,28 @@
+2026-12-31 13:30 1.12 million weights, mix 1,1,1, 1965484 positions and 1962717 decisions at first
+minutes  learned | error while learning: points, choice | points lost in one look: first, best of four | points too many expected in rounds 0 and 1: it, the one it began as, the big one now and later | explains of the real lead: it, the one it began as | matches against that one
+   10.0    3.2M |  12.26 0.131 | 0.204 0.017 | -3.5 -5.3 -4.8 -4.7 | original 67.7% 68.4%, 4 other maps 67.1% 65.9%, boards 66.6% 64.3%, new boards 63.9% 62.6%, from people 81.4% 81.0%
+   20.1    6.4M |  10.55 0.116 | 0.185 0.014 | -3.5 -5.3 -4.8 -4.7 | original 68.2% 68.4%, 4 other maps 67.4% 65.9%, boards 67.1% 64.3%, new boards 64.3% 62.6%, from people 81.6% 81.0%
+   30.3    9.7M |   9.08 0.103 | 0.172 0.012 | -3.6 -5.3 -4.8 -4.7 | original 68.1% 68.4%, 4 other maps 67.5% 65.9%, boards 67.5% 64.3%, new boards 64.4% 62.6%, from people 81.7% 81.0%
+   40.4   12.9M |   7.83 0.091 | 0.167 0.011 | -3.8 -5.3 -4.8 -4.7 | original 68.4% 68.4%, 4 other maps 67.7% 65.9%, boards 67.5% 64.3%, new boards 64.6% 62.6%, from people 81.9% 81.0%
+   50.5   16.1M |   6.86 0.081 | 0.162 0.011 | -3.9 -5.3 -4.8 -4.7 | original 68.3% 68.4%, 4 other maps 67.8% 65.9%, boards 67.5% 64.3%, new boards 64.5% 62.6%, from people 82.0% 81.0%
+   60.0   19.2M |   6.34 0.074 | 0.161 0.012 | -4.1 -5.3 -4.8 -4.7 | original 68.4% 68.4%, 4 other maps 67.9% 65.9%, boards 67.6% 64.3%, new boards 64.5% 62.6%, from people 82.0% 81.0%
+2026-12-31 14:30 done
+== matches against small-maps, tiles and landscapes, 14:30
+nets\small3-real\final.pt against nets/small-maps/final.pt, choosing from its own 1: 900 games
+  wins 55.8% ±1.3, 134.0 to 131.9, area 11.7 to 11.5 (50% is even)
+nets\small3-real\final.pt against nets/small-maps/final.pt, choosing from its own 1: 900 games
+  wins 61.5% ±1.4, 136.2 to 131.4, area 11.3 to 11.2 (50% is even)
+nets\small3-real\final.pt against nets/small-maps/final.pt, choosing from its own 4: 900 games
+  wins 51.7% ±1.3, 132.2 to 131.1, area 11.4 to 11.4 (50% is even)
+nets\small3-real\final.pt against nets/small-maps/final.pt, choosing from its own 4: 900 games
+  wins 60.8% ±1.4, 134.2 to 129.3, area 11.1 to 10.9 (50% is even)
+nets/small3-real/final.pt: 100 games, everyone ends with 128.0 ±0.7
+  from round 0: ends +13.2 ±0.5 above expected, lead off by 9.7
+  from round 1: ends +8.6 ±0.6 above expected, lead off by 9.4
+  from round 2: ends +3.2 ±0.4 above expected, lead off by 8.4
+  from round 3: ends +2.4 ±0.4 above expected, lead off by 7.7
+  from round 4: ends +1.4 ±0.3 above expected, lead off by 6.4
+  from round 5: ends +0.5 ±0.2 above expected, lead off by 5.3
+  from round 6: ends -0.1 ±0.2 above expected, lead off by 4.1
+  own decision: points +0.15, lead +0.113 ±0.007, over 3 1.6%
+Thu Dec 31 14:42:40 RST 2026

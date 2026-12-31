@@ -46,6 +46,8 @@ pub struct Ending {
     pub starts: [i16; 4],
     pub towns: [u8; 4],
     pub area: [u8; 4],
+    /// In which round everyone built their stronghold, 0 for never.
+    pub strongholds: [u8; 4],
 }
 
 struct Table {
@@ -54,11 +56,20 @@ struct Table {
     who: [u8; 4],
     state: State,
     plans: Vec<Plan>,
+    strongholds: [u8; 4],
 }
 
 impl Table {
     fn guest(&self) -> usize {
         self.who[self.state.to_move()] as usize
+    }
+    fn go_to(&mut self, after: State) {
+        for (round, p) in self.strongholds.iter_mut().zip(after.players()) {
+            if *round == 0 && p.has_stronghold() {
+                *round = after.round;
+            }
+        }
+        self.state = after;
     }
     /// Plays on until there is something to choose.
     fn advance(&mut self) {
@@ -68,7 +79,7 @@ impl Table {
             if self.plans.len() > 1 {
                 return;
             }
-            self.state = self.plans[0].after;
+            self.go_to(self.plans[0].after);
         }
         self.plans.clear();
     }
@@ -106,7 +117,7 @@ pub fn party(o: &Party, ask: &mut impl Write, answer: &mut impl Read) -> io::Res
         let state = State::new(&cfg, &mut rng);
         let who = seating(o.guests.len(), setup, job % 4, &mut rng);
         let starts = (!o.auction).then(|| std::array::from_fn(|i| state.players()[i].vp));
-        Table { setup, starts, who, state, plans: vec![] }
+        Table { setup, starts, who, state, plans: vec![], strongholds: [0; 4] }
     };
     let jobs = 4 * o.setups;
     let mut next = o.tables.min(jobs);
@@ -183,7 +194,7 @@ pub fn party(o: &Party, ask: &mut impl Write, answer: &mut impl Read) -> io::Res
                         }
                     }
                 }
-                t.state = best.1;
+                t.go_to(best.1);
                 t.plans.clear();
             }
         }
@@ -198,6 +209,7 @@ pub fn party(o: &Party, ask: &mut impl Write, answer: &mut impl Read) -> io::Res
                     starts: t.starts.unwrap(),
                     towns: std::array::from_fn(|i| p[i].towns),
                     area: std::array::from_fn(|i| p[i].network_size() as u8),
+                    strongholds: t.strongholds,
                 });
             }
             !t.state.is_over()

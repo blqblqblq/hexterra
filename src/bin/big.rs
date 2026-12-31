@@ -410,8 +410,15 @@ fn run() -> Result<(), String> {
                 .iter()
                 .map(|x| {
                     format!(
-                        "[{},{:?},{:?},{:?},{:?},{:?},{:?}]",
-                        x.setup, x.who, x.factions, x.points, x.towns, x.area, x.starts
+                        "[{},{:?},{:?},{:?},{:?},{:?},{:?},{:?}]",
+                        x.setup,
+                        x.who,
+                        x.factions,
+                        x.points,
+                        x.towns,
+                        x.area,
+                        x.starts,
+                        x.strongholds
                     )
                 })
                 .collect();
