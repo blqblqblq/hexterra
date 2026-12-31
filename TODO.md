@@ -121,6 +121,9 @@
         learn from what came after it, but from the best option. Per mix and per faction:
         what it thinks of the stronghold and how often it builds one by choice, next to
         small-maps.
+      Built 31 Dec: `big/lessons.py`, `sh big/run-small3-games.sh` (the stock, a fifth of it going
+      on from games of people), then `sh big/run-small3-mixes.sh`. The best move is the best of
+      6 to 10 options as big6 judges them, so one move of reading ahead, not more yet.
       First compare on the same stock, an hour each: usual, one move later, half and half,
       and with real results. Judge by: jumps per own move, points and lead off per round,
       and matches.
@@ -133,10 +136,16 @@
              lead. The user clearly right (2 standard errors) 48 times, the network 47, unclear 65.
              Where the network was over 5 points sure (20 times): -1.1 +-1.1. A hint that it
              thinks too much of temples: of 15 it wanted, 2 were clearly right and 8 wrong.
-      2. [ ] The same with big6 once it is trained: as a second judge about the same moments,
+      2. [x] The same with big6 once it is trained: as a second judge about the same moments,
              and with its own disagreements.
          Leave out `games/2026-12-30-dwarves.json`: there the user mostly played what the
          bot advised after 30 to 60 seconds, so it does not show how they play.
+             Done 31 Dec on 12 games (`nets/results/disagree-big6.txt` and
+             `disagree-small-maps-31-dec.txt`; moments that two saved games share count once).
+             Where big6 disagreed (184 times): the user clearly right 50, big6 62, on average
+             -0.14 +-0.24 for the user's move. Where small-maps did (193): 65, 55 and +0.25
+             +-0.25. So perhaps a bit better than small-maps, but still no better than the
+             user on one look. In the Dwarves game big6 too wants the town at once.
       3. [ ] The same with small3: is it right about these moments more often than small-maps?
              Judge by the same played games for both, or the player decides the answer.
       4. [ ] Then perhaps let the moments where the user was right be practised from.

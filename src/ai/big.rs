@@ -96,11 +96,12 @@ pub fn layout(map: u32) -> String {
     let wide = WIDE.load(Ordering::Relaxed);
     let slots = if wide { SLOTS } else { m.land.count_ones() as usize };
     format!(
-        "{{\"input\":{},\"record\":{},\"option\":{OPTION},\"most\":{MOST},\"decision\":{},\
+        "{{\"input\":{},\"record\":{},\"option\":{OPTION},\"most\":{MOST},\"decision\":{},\"lesson\":{},\
          \"slots\":{slots},\"map\":{map},\"start\":{:?},\"land\":{:?},\"river\":{:?},\"bridges\":{:?}}}",
         input_on(map),
         record_on(map),
         decision_on(map),
+        record_on(map) + 2 * MORE,
         Bits(m.land).map(color).collect::<Vec<_>>(),
         at(m.land),
         at(m.river),
@@ -114,6 +115,9 @@ pub fn layout(map: u32) -> String {
 /// and others. Last, for each player, how the game ended: points for area,
 /// points for cults and the size of the largest area.
 const TARGETS: usize = 22;
+/// What the record of a taught position has after those, see `Taught`: twice
+/// every player's further points, from this one on, and the chance of winning.
+const MORE: usize = 10;
 pub const RECORD: usize = INPUT + 1 + 2 * TARGETS;
 const POINT: f32 = 64.0;
 const UNKNOWN: i16 = i16::MIN;
@@ -398,16 +402,15 @@ struct Opening {
 }
 
 impl Opening {
-    /// Those it may be worth it for, and how often to try. The network already
-    /// knows it is good for Giants and Alchemists, and bad for all the others.
-    const LIKELY: [(&'static str, usize); 6] = [
-        ("Swarmlings", 3),
-        ("Witches", 3),
-        ("Auren", 2),
-        ("Nomads", 2),
-        ("Giants", 1),
-        ("Alchemists", 1),
-    ];
+    /// Those it may be worth it for, all tried equally often. The networks know
+    /// that it is bad for the others.
+    const LIKELY: [&'static str; 6] =
+        ["Swarmlings", "Witches", "Auren", "Nomads", "Giants", "Alchemists"];
+
+    fn likely(s: &State, seat: usize) -> bool {
+        let p = &s.players()[seat];
+        p.faction != NONE && Opening::LIKELY.contains(&p.def().name)
+    }
 
     /// For `share` of the games. Players must have their factions.
     fn draw(s: &State, share: f32, rng: &mut Rng) -> Option<Opening> {
@@ -415,11 +418,7 @@ impl Opening {
         {
             return None;
         }
-        let times = |i: usize| {
-            let name = s.players()[i].def().name;
-            Opening::LIKELY.iter().find(|x| x.0 == name).map_or(0, |x| x.1)
-        };
-        let some: Vec<usize> = (0..4).flat_map(|i| vec![i; times(i)]).collect();
+        let some: Vec<usize> = (0..4).filter(|&i| Opening::likely(s, i)).collect();
         if some.is_empty() {
             return None;
         }
@@ -637,12 +636,15 @@ pub struct Practice {
     /// Its own games are on all maps in `MAPS`, equally often, and this share
     /// of them on random boards.
     pub maps: Option<f32>,
+    /// The first rival plays everything, and network 0 only says what it thinks
+    /// of some positions: now, and after the best move. See `Taught`.
+    pub lessons: bool,
 }
 impl Default for Practice {
     fn default() -> Self {
         let (area, keep, openings, again) = (0.0, 1, 0.0, 0.0);
         let (mix, tries, trace) = (false, 0.0, LAMBDA);
-        Practice { area, keep, openings, again, mix, tries, trace, maps: None }
+        Practice { area, keep, openings, again, mix, tries, trace, maps: None, lessons: false }
     }
 }
 
@@ -1235,7 +1237,36 @@ struct Game {
     /// What a person did in the position it began from.
     person: Vec<Move>,
     flags: u8,
+    /// Whether it is played for `Practice::lessons`. Then: what was judged so far; from which of those on
+    /// everyone played well; who moved last; whether this position was judged
+    /// already, or is the one a game of people was left in; and whether players
+    /// always do what they think is best.
+    lessons: bool,
+    taught: Vec<Taught>,
+    well_from: usize,
+    last: usize,
+    seen: bool,
+    fresh: bool,
+    serious: bool,
 }
+
+/// A position with what a big network thinks of it, for every seat the further
+/// points and the chance of winning. A smaller one learns from a mix of those
+/// and the real result.
+struct Taught {
+    state: State,
+    /// Whose view it is: whoever moved last, as when a move is judged.
+    view: usize,
+    now: [[f32; 2]; 4],
+    /// The same after the best move from here: judged one move later.
+    later: [[f32; 2]; 4],
+}
+
+/// Marks a taught position from which on everyone played well, so that the
+/// result says what it is worth.
+const WELL: u8 = 4;
+/// Giving away more points than this in one look is not playing well.
+const ODD: f32 = 1.5;
 
 /// What the big network answers per position: every player's further points,
 /// chance of winning and final size of the largest area.
@@ -1270,13 +1301,16 @@ impl Game {
         // Who was the last to move matters little; what it was worth is not
         // known yet, see `decide`.
         let last = (state.to_move() + self.rng.below(4)) % 4;
-        self.steps.push(Step { again: true, ..Step::new(state, last, false) });
+        (self.last, self.fresh) = (last, true);
+        if !self.lessons {
+            self.steps.push(Step { again: true, ..Step::new(state, last, false) });
+        }
     }
 
     /// Whether it still has to become clear what the position it began from is
     /// worth.
     fn unknown(&self) -> bool {
-        self.since == 0 && self.steps.last().is_some_and(|x| x.guess.is_none())
+        self.fresh || self.since == 0 && self.steps.last().is_some_and(|x| x.guess.is_none())
     }
 
     /// Before a move is made: is it what someone had to do?
@@ -1290,6 +1324,7 @@ impl Game {
     /// What happens after every move; `kept` if it has become a step.
     fn moved(&mut self, kept: bool) {
         self.since = if kept { 0 } else { self.since + 1 };
+        self.fresh = false;
         if self.opening.is_some_and(|o| o.over(&self.state)) {
             self.opening = None;
             self.steps.drain(..self.steps.len().saturating_sub(kept as usize));
@@ -1302,8 +1337,16 @@ impl Game {
         order.truncate(most);
         let mut t = Thinker::default();
         t.values = order.iter().map(|&k| SHARP * scores[k]).collect();
-        let k = order[t.sample(&mut self.rng, self.temperature, 0.02)];
+        let (temperature, any) = if self.serious { (0.1, 0.0) } else { (self.temperature, 0.02) };
+        let pick = t.sample(&mut self.rng, temperature, any);
+        let k = order[pick];
         self.tried(k);
+        let gives = t.values[0] - t.values[pick];
+        if self.lessons && (std::mem::take(&mut self.cut) || self.opening.is_some() || gives > ODD)
+        {
+            self.well_from = self.taught.len();
+        }
+        self.last = self.state.to_move();
         self.state = self.options[k].after;
         // Not `clear`: room for the most options it ever had, in thousands of
         // games, takes gigabytes.
@@ -1358,14 +1401,23 @@ pub fn solo(
             options: vec![],
             person: vec![],
             flags: if judged { JUDGE } else { 0 },
+            lessons: o.how.lessons,
+            taught: vec![],
+            well_from: 0,
+            last: 0,
+            seen: false,
+            fresh: false,
+            serious: false,
         };
+        game.last = game.rng.below(4);
+        game.serious = o.how.lessons && game.rng.below(2) == 0;
         if let Some((human, _)) = from {
             game.follow(human, judged);
         }
         game
     };
     let mut games: Vec<Game> = (0..o.tables).map(deal).collect();
-    let (mut next, mut files, mut done) = (o.tables, [0; 2], [vec![], vec![]]);
+    let (mut next, mut files, mut done) = (o.tables, [0; 3], [vec![], vec![], vec![]]);
     let mut waiting: Vec<Step> = vec![];
     // For whoever wants to know how many games there were.
     let (mut finished, mut told) = (0, Instant::now());
@@ -1411,7 +1463,8 @@ pub fn solo(
         }
         let inputs: Vec<Vec<u8>> = std::thread::scope(|scope| {
             let parts = games.chunks(share);
-            let handles: Vec<_> = parts.map(|part| scope.spawn(|| ask_about(part))).collect();
+            let handles: Vec<_> =
+                parts.map(|part| scope.spawn(|| ask_about(part, o.how.lessons))).collect();
             handles.into_iter().map(|h| h.join().unwrap()).collect()
         });
         let n = inputs.iter().map(|x| x.len()).sum::<usize>() / input_on(BASE_MAP);
@@ -1425,10 +1478,13 @@ pub fn solo(
         let said: Vec<f32> = said.as_chunks().0.iter().map(|&b| f32::from_le_bytes(b)).collect();
         let mut said = said.chunks(ANSWER);
         for g in &mut games {
-            if !g.options.is_empty() {
+            if !g.options.is_empty() && o.how.lessons {
+                learn_from(g, &mut said, &mut done[1]);
+            } else if !g.options.is_empty() {
                 decide(g, &mut said, &mut done[1]);
             }
             if g.state.is_over() {
+                write_taught(g, &mut done[2]);
                 let keep = || g.rng.below(o.how.keep) == 0;
                 let never = &mut |_: &State| unreachable!();
                 teach(
@@ -1480,7 +1536,8 @@ pub fn solo(
             std::fs::write(dir.join(format!("{prefix}.games")), finished.to_string())?;
             told = Instant::now();
         }
-        let sizes = [("pos", record_on(BASE_MAP)), ("look", decision_on(BASE_MAP))];
+        let record = record_on(BASE_MAP);
+        let sizes = [("pos", record), ("look", decision_on(BASE_MAP)), ("les", record + 2 * MORE)];
         for (k, (kind, size)) in sizes.iter().enumerate() {
             if done[k].len() >= o.chunk * size {
                 let name = format!("{prefix}-{:05}.{kind}", files[k]);
@@ -1549,9 +1606,41 @@ fn list_for_judge(o: &Solo, guests: &[Arc<Net>], g: &mut Game) {
     }
 }
 
+/// With `Practice::lessons`: lists what the big network must look at, which
+/// leaves the game as it is, or what the player chooses from.
+fn list_for_lessons(o: &Solo, g: &mut Game) {
+    let mut all = vec![];
+    g.options.clear();
+    while !g.state.is_over() {
+        plans(&g.state, &mut all);
+        // More of them soon after a forced stronghold: that is what it must
+        // learn to judge.
+        let often = if g.forced && g.state.round <= 2 { o.sparse.div_ceil(3) } else { o.sparse };
+        let seen = std::mem::take(&mut g.seen);
+        g.full = all.len() > 1 && !seen && (g.fresh || g.rng.below(often) == 0);
+        if !g.full {
+            let allowed = g.opening.and_then(|x| x.allowed(&g.state, &all));
+            let allowed = allowed.or_else(|| g.task.and_then(|x| x.allowed(&g.state, &all)));
+            if let Some(allowed) = allowed {
+                all = allowed.iter().map(|&k| all[k]).collect();
+            }
+        }
+        if all.len() > 1 {
+            g.options = all;
+            return;
+        }
+        // The only thing it may do can still be what it had to try.
+        std::mem::swap(&mut g.options, &mut all);
+        g.dash(&[0.0], 1);
+    }
+}
+
 /// Lists the mover's options: all of them if the big network makes the
 /// shortlist itself, otherwise the small one's.
 fn list(o: &Solo, g: &mut Game, own: bool) {
+    if o.how.lessons {
+        return list_for_lessons(o, g);
+    }
     if let (Some(guests), true) = (&o.guests, own) {
         return list_for_judge(o, guests, g);
     }
@@ -1581,8 +1670,8 @@ fn list(o: &Solo, g: &mut Game, own: bool) {
 }
 
 /// Keeps the best options and a few others at random. In round 1 a stronghold
-/// is always among them: too important to be left to an old habit. So are the
-/// extra tiles and the special landscape.
+/// is always among them if the faction may need it then: too important to be
+/// left to an old habit. So are the extra tiles and the special landscape.
 fn shorten(g: &mut Game, values: &[f32], top: usize, extra: usize) {
     let mut order = ranked(values);
     for k in top..order.len().min(top + extra) {
@@ -1591,7 +1680,7 @@ fn shorten(g: &mut Game, values: &[f32], top: usize, extra: usize) {
     }
     let mut more = order.split_off(order.len().min(top + extra));
     let (s, seat) = (&g.state, g.state.to_move());
-    if s.round == 1 && s.players()[seat].faction != NONE && !s.players()[seat].has_stronghold() {
+    if s.round == 1 && Opening::likely(s, seat) && !s.players()[seat].has_stronghold() {
         let builds = |k: &usize| g.options[*k].after.players()[seat].has_stronghold();
         if !order.iter().any(builds) {
             order.extend(
@@ -1634,10 +1723,16 @@ fn same_choice(plan: &[Move], person: &[Move]) -> bool {
     plan.iter().filter(counts).all(|m| person.next() == Some(m))
 }
 
-/// The options that the network must judge, as inputs.
-fn ask_about(games: &[Game]) -> Vec<u8> {
+/// The options that the network must judge, as inputs. For `lessons` the
+/// position itself comes before them.
+fn ask_about(games: &[Game], lessons: bool) -> Vec<u8> {
     let mut inputs = vec![];
     for g in games {
+        if lessons && !g.options.is_empty() {
+            inputs.resize(inputs.len() + input_on(g.state.map_number()), 0);
+            let at = inputs.len() - input_on(g.state.map_number());
+            encode(&g.state, g.last, &mut inputs[at..]);
+        }
         for p in g.options.iter().filter(|p| !p.after.is_over()) {
             let at = inputs.len();
             inputs.resize(at + input_on(g.state.map_number()), 0);
@@ -1645,6 +1740,63 @@ fn ask_about(games: &[Game]) -> Vec<u8> {
         }
     }
     inputs
+}
+
+/// What the big network thinks of a position and of the options there becomes
+/// a lesson. The game stays where it is.
+fn learn_from<'a>(g: &mut Game, said: &mut impl Iterator<Item = &'a [f32]>, out: &mut Vec<u8>) {
+    let (seat, view) = (g.state.to_move(), g.last);
+    let mut turned = |from: usize| -> [[f32; 2]; 4] {
+        let x = said.next().unwrap();
+        std::array::from_fn(|q| [x[(q + 4 - from) % 4], x[4 + (q + 4 - from) % 4]])
+    };
+    let now = turned(view);
+    let options = std::mem::take(&mut g.options);
+    let after: Vec<_> = options
+        .iter()
+        .map(|p| if p.after.is_over() { [[0.0; 2]; 4] } else { turned(seat) })
+        .collect();
+    let lead = |(p, x): (&Plan, &[[f32; 2]; 4])| {
+        let theirs = (0..4).filter(|&q| q != seat).map(|q| x[q][0]).sum::<f32>() / 3.0;
+        margin(&p.after, seat) + x[seat][0] - theirs
+    };
+    let values: Vec<f32> = options.iter().zip(&after).map(lead).collect();
+    remember(&g.state, &options, &values, g.flags, out);
+    let best = ranked(&values)[0];
+    let (s, x) = (&options[best].after, &after[best]);
+    let vp = |s: &State, q: usize| s.players()[q].vp as f32;
+    let later = std::array::from_fn(|q| {
+        let win = if s.is_over() { won(s, q) } else { x[q][1] };
+        [x[q][0] + vp(s, q) - vp(&g.state, q), win]
+    });
+    g.taught.push(Taught { state: g.state, view, now, later });
+    g.seen = true;
+}
+
+/// Saves those of a finished game, first with the real result as the target.
+fn write_taught(g: &Game, out: &mut Vec<u8>) {
+    let end = &g.state;
+    for (k, Taught { state, view, now, later }) in g.taught.iter().enumerate() {
+        let seats: [usize; 4] = std::array::from_fn(|k| (view + k) % 4);
+        let real = seats.map(|q| (end.players()[q].vp - state.players()[q].vp) as f32);
+        let others = |x: [f32; 4]| x[1..].iter().sum::<f32>() / 3.0;
+        let truth = [real[0], others(real)];
+        let lesson = Lesson {
+            own: truth[0],
+            others: truth[1],
+            win: Some(won(end, *view)),
+            each: Some([real[1], real[2], real[3]]),
+            guess: [now[*view][0], others(seats.map(|q| now[q][0]))],
+            truth: Some(truth),
+            end: Some(ending(end)),
+        };
+        write(state, *view, &lesson, g.flags | if k >= g.well_from { WELL } else { 0 }, out);
+        for x in [now, later] {
+            let points = seats.map(|q| (x[q][0] * POINT).round() as i16);
+            let win = [(x[*view][1] * 10000.0).round() as i16];
+            points.iter().chain(&win).for_each(|v| out.extend(v.to_le_bytes()));
+        }
+    }
 }
 
 /// Picks one of the options, mostly a good one, and saves how they compare.

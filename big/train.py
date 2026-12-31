@@ -56,7 +56,7 @@ class Pool:
 
     def __init__(self, layout, folder, prefix, size, held=60_000, kind="pos", stock=(), parts=2):
         self.layout, self.folder, self.prefix, self.size, self.kind = layout, folder, prefix, size, kind
-        self.record = layout.decision if kind == "look" else layout.record
+        self.record = {"look": layout.decision, "les": layout.lesson}.get(kind, layout.record)
         self.data = torch.empty(size, self.record, dtype=torch.uint8, device="cuda")
         self.fill = self.at = self.total = 0
         # With no number for `held`, the games kept apart are those that came in

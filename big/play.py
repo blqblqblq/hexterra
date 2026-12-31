@@ -21,6 +21,10 @@ moves after one look, all at once:
         --helper nets/run3/stopped.net --exe big/big-maps.exe --boards D:/hexterra/boards/random-1.bin --mix --tries 0.3 --trace 0.99 \\
         --quick --look 4 --sparse 100 --keep 1 --again 0 --openings 0.1 --programs 3 --threads 3 --tables 12288 --share 1
 
+With --lessons that player learns from it later, with `lessons.py`: of one position
+in --sparse the big one says what it thinks of it now and after the best move
+(`run-small3-games.sh`).
+
 Stops at --positions, or when the file `stop` appears in the folder."""
 import argparse
 import subprocess
@@ -64,6 +68,7 @@ a.add_argument("--trace", type=float, help="what is left of the real result afte
 a.add_argument("--quick", action="store_true", help="choose in one look with a `Scorer`, for a network that plays alone")
 a.add_argument("--human", type=Path, help="games of people, made by `human`: every game begins from a moment in one of those")
 a.add_argument("--from-human", type=float, default=1, help="share of the games that do")
+a.add_argument("--lessons", action="store_true", help="with --player: save what the net thinks of positions now and after the best move")
 a.add_argument("--clockwise", action="store_true", help="the old turn order")
 o = a.parse_args()
 torch.cuda.set_per_process_memory_fraction(o.memory)
@@ -84,6 +89,8 @@ if o.trace:
     cmd += ["--trace", o.trace]
 if o.human:
     cmd += ["--human", o.human, "--from-human", o.from_human]
+if o.lessons:
+    cmd += ["--lessons"]
 if o.boards:
     cmd += ["--wide", "--boards", o.boards, "--random", o.random]
 # Below normal priority, so that the computer stays usable.
@@ -100,7 +107,7 @@ solos = [Solo(p, layout, rivals) for p in programs]
 for x in solos:
     x.looks = o.batch
     if o.player:  # little is judged at a time, and filling up costs as much as the real thing
-        x.few, x.size, x.fast = o.few, 1024, {1: player}
+        x.few, x.size, x.fast = o.few, 512 if net.shape.get("maps") else 1024, {1: player}
 if o.quick:
     quick = Scorer(net, o.batch)
     for x in solos:
@@ -117,7 +124,8 @@ def spent(k):
 
 
 def saved():
-    return sum(f.stat().st_size for f in o.folder.glob("solo*.pos")) / layout.record
+    kind, size = (".les", layout.lesson) if o.lessons else (".pos", layout.record)
+    return sum(f.stat().st_size for f in o.folder.glob("solo*" + kind)) / size
 
 
 begin = said = time.time()

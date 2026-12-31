@@ -54,6 +54,9 @@ big solo DIR [options]      the big network plays itself, answering on stdin;
   --human FILE              games begin from a moment in one of these games of
                             people, made by `human`
   --from-human X            that share of them (default 1, all)
+  --lessons                 the first rival plays, and the big network says what
+                            it thinks of one position in --sparse, now and
+                            after the best move, for a smaller one to learn
   --rivals N                N other networks answer too and have two seats in
                             half of the games (0)
 big label FILE [options]    positions for a small network to copy the big one's
@@ -104,6 +107,7 @@ fn run() -> Result<(), String> {
         }
     }
     let mix = given("--mix");
+    let lessons = given("--lessons");
     big::WIDE.store(given("--wide"), std::sync::atomic::Ordering::Relaxed);
     if let Some(k) = args.iter().position(|a| a == "--map").filter(|k| k + 1 < args.len()) {
         let name = args.drain(k..k + 2).nth(1).unwrap();
@@ -152,7 +156,7 @@ fn run() -> Result<(), String> {
     }
     let random = decimal(take("--random"), 0.2)?;
     let maps = boards.is_some().then_some(random);
-    let how = big::Practice { area, keep, openings, again, mix, tries, trace, maps };
+    let how = big::Practice { area, keep, openings, again, mix, tries, trace, maps, lessons };
     let human = match take("--human") {
         Some(path) => {
             Some(human::Human::load(Path::new(&path)).map_err(|e| format!("{path}: {e}"))?)
@@ -247,6 +251,9 @@ fn run() -> Result<(), String> {
                 .transpose()?;
             if guests.is_some() && rivals == 0 {
                 return Err("--guests needs a rival that plays".into());
+            }
+            if lessons && (guests.is_none() || !look_from.is_zero()) {
+                return Err("--lessons needs --guests and --look-from 0".into());
             }
             let o = big::Solo {
                 helper,

@@ -39,6 +39,7 @@ class Layout:
             d = json.loads(subprocess.run(ask, capture_output=True, text=True, check=True).stdout)
         self.input, self.record = d["input"], d["record"]
         self.option, self.most, self.decision = d["option"], d["most"], d["decision"]
+        self.lesson = d.get("lesson")  # `Taught` in big.rs; older programs don't have those
         self.lands = len(d["land"])
         rc = torch.tensor(d["land"], dtype=torch.float32)
         # Cube coordinates; odd rows are shifted half a hex to the right.

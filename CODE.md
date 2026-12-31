@@ -30,6 +30,7 @@ Written 29 Dec 2026 from the code and the logs.
 | `big/live.py` | trains a network on its own games while it plays them, with the new tiles and on all maps |
 | `big/boards.py` | what a network gets to know about a map: `Atlas`, tables on the card; `widen` |
 | `big/anymap.py` | turns a network that knows the original map by heart into one that takes the map as input |
+| `big/lessons.py` | trains a small network with what a big one thinks of positions now and one move later, and real results (small3) |
 | `big/play.py` | a network plays itself and saves games, without learning; `--boards --mix --quick` as in `live.py` |
 | `big/humans.py` | the monthly files of terra.snellman.net in a short form, without names |
 | `big/match.py`, `serve.py`, `label.py` | a match; answers for boards and `ai`; positions for copying into a `.net` |
@@ -111,6 +112,12 @@ The three kinds of extra tiles have one input: all in play or none.
 - Other sizes must change on both sides: `PER_PLAYER`, `SHARED` in `features.rs`
   and `model.py`. The small `.net` files depend on them too.
 
+- `.les` record, 788 bytes (only wide), from `solo --lessons`: as `.pos` with the real result as
+  the target, then 10 numbers: every player's further points and the chance of winning as the
+  big network sees them now, and the same after the best move (`Taught`, `learn_from` in
+  `big.rs`). Bit 4 of the flags: everyone played well from here on, so the result counts.
+  The small network plays; being judged does not change its game.
+
 ### Any map: `maps` in the shape (30 Dec)
 - `State` and `Player` hold a reference to their `Map` (`On`); `map_of(number)` finds one:
   0-4 are `MAPS`, from 5 on the random boards of the file that `load_boards` read
@@ -142,7 +149,7 @@ The three kinds of extra tiles have one input: all in play or none.
   always among those compared (`is_new`, `shorten`).
 - Still not seen, without `maps`: on other maps everything that `moved` can't work out.
 
-## Training: five programs
+## Training: six programs
 
 | Program | Learns from | Used for |
 |---|---|---|
@@ -150,6 +157,7 @@ The three kinds of extra tiles have one input: all in play or none.
 | `big/live.py` | the same, from games that it plays meanwhile; all kinds mixed | small-tiles, small-maps |
 | `big/anymap.py` | the answers of the network it was, in saved games on the original map; `--new-from`: of another one where there are new things | small-maps-start |
 | `big/small.py` | what a stronger network thinks; no results | small1, small2, small2-full |
+| `big/lessons.py` | a mix (`--mix now,later,real`) of a big network's judgement of a position, the same after the best move, and the result | small3 |
 | `ai train` | as the first, on the processor | the `.net` networks |
 
 - `train.py --boards FILE` (with `--only-stock --from`): the saved games are on all maps, in
@@ -228,6 +236,7 @@ have the old format (679, 724, 1209), the others the new one (710, 755, 1240).
 | `big-tiles.exe` | new format, `--map`, `--extra-tiles`, `--landscapes`, `--mix`, `--tries`, `--trace` | small-tiles, `live.py` |
 | `big-maps.exe` | `boards`, `--wide`, `--boards`, `--random` | small-maps, `anymap.py` |
 | `big-human.exe` | `solo --human` | `run-small-maps-people.sh` |
+| `big-lessons.exe` | `solo --lessons`; the first with the new rule for the second spade and the better payments | small3 |
 
 Use `--exe big/big-maps.exe` for matches (`--map NAME`, `--boards FILE`); it works for all networks, old ones too. Give a new copy its own name instead of
 replacing one that a script uses.

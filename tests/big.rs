@@ -651,6 +651,7 @@ fn solo_games(again: f32, sparse: usize, rivals: usize, guests: bool, mix: bool)
             tries: 0.5,
             trace: 0.96,
             maps: None,
+            lessons: false,
         },
         fade: [std::time::Duration::from_secs(0), std::time::Duration::from_secs(60)],
         chunk: 200,
@@ -693,6 +694,69 @@ fn solo_games(again: f32, sparse: usize, rivals: usize, guests: bool, mix: bool)
     }
     std::fs::remove_dir_all(dir).unwrap();
     again
+}
+
+/// Games in which a small network plays and a big one says what it thinks of
+/// some positions, now and after the best move. This one expects nothing.
+#[test]
+fn lessons_are_saved() {
+    let dir = std::env::temp_dir().join(format!("hexterra-lessons-{}", std::process::id()));
+    let how =
+        Practice { mix: true, tries: 0.3, openings: 0.5, lessons: true, ..Practice::default() };
+    let o = Solo {
+        helper: Arc::new(Net::new(&mut Rng::new(1))),
+        top: 4,
+        extra: 2,
+        look_from: std::time::Duration::ZERO,
+        look: 3,
+        sparse: 6,
+        rivals: 1,
+        guests: Some(vec![]),
+        human: None,
+        how,
+        fade: [std::time::Duration::ZERO; 2],
+        chunk: 200,
+        seed: 1,
+        threads: 2,
+        tables: 20,
+    };
+    /// Stops after so many questions' worth of zeros.
+    struct Few(Zeros);
+    impl Read for Few {
+        fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> {
+            if self.0 .0 > 3_000_000 {
+                Ok(0)
+            } else {
+                self.0.read(b)
+            }
+        }
+    }
+    solo(&o, &dir, "solo", &mut std::io::sink(), &mut Few(Zeros(0))).unwrap_err();
+    let (mut n, mut well, mut judged, mut scored) = (0, 0, 0, 0);
+    for f in std::fs::read_dir(&dir).unwrap().map(|f| f.unwrap().path()) {
+        assert!(f.extension().is_none_or(|e| e != "pos"));
+        if f.extension().is_none_or(|e| e != "les") {
+            continue;
+        }
+        let x = std::fs::read(f).unwrap();
+        assert!(x.len() % (RECORD + 20) == 0);
+        for d in x.chunks(RECORD + 20) {
+            let word = |k: usize| i16::from_le_bytes([d[INPUT + 1 + 2 * k], d[INPUT + 2 + 2 * k]]);
+            // The real result is the target, and nothing was expected.
+            assert_eq!([word(0), word(1)], [word(8), word(9)]);
+            assert_eq!([word(6), word(7)], [0, 0]);
+            assert!((22..27).all(|k| word(k) == 0));
+            // One move later there are the points of that move.
+            assert!((27..31).all(|k| word(k) % 64 == 0), "whole points");
+            scored += (27..31).any(|k| word(k) != 0) as usize;
+            n += 1;
+            well += (d[INPUT] & 4 != 0) as usize;
+            judged += (d[INPUT] & 1) as usize;
+        }
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+    assert!(n > 1000 && well > n / 4 && well < n && judged < n / 5, "{n} {well} {judged}");
+    assert!(scored > n / 20, "{scored} of {n}");
 }
 
 /// Positions judged by the big network can be learned from by a small one.
