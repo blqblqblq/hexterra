@@ -141,7 +141,8 @@
       played; every network must be able to play with it). Practice games of new trainings:
       `--starts 0.75`: three quarters begin with the points that an auction gives, by what the
       judge thinks of the seats in that game (`auction_points` in `big.rs`), a few points off at
-      random. No extra games with very low points (the user).
+      random. In one of ten of them the lowest gets
+      even less, mostly 0 to 5 points (`practice_points`; the user: a light nudge).
       In 6,000 random setups the lowest start at the table was 5 or less in 1 to 3%, 10 or less
       in 4 to 9% and 15 or less in 12 to 20%, half of the time below about 23. The rest has 20 each. Matches:
       `party.py --auction`, next to some with 20 each. It matters

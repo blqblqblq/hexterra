@@ -2,7 +2,7 @@
 //! several networks at a table.
 
 use hexterra::ai::arena::{config, random_factions};
-use hexterra::ai::big::auction_points;
+use hexterra::ai::big::{auction_points, practice_points};
 use hexterra::ai::bot::{margin, Bot, Thinker};
 use hexterra::ai::party::*;
 use hexterra::ai::taste::Taste;
@@ -44,6 +44,22 @@ fn players_start_with_other_points() {
 fn auctions_even_out() {
     assert_eq!(auction_points([120.0, 130.0, 110.0, 115.5]), [30, 20, 40, 35]);
     assert_eq!(auction_points([80.0, 130.0, 80.0, 80.0]), [40, 0, 40, 40]);
+}
+
+/// Practice games have more very low starts, but not many.
+#[test]
+fn some_start_very_low() {
+    let mut rng = Rng::new(2);
+    let (mut five, mut ten, n) = (0, 0, 20_000);
+    for _ in 0..n {
+        let p = practice_points([120.0, 130.0, 110.0, 115.0], &mut rng);
+        assert!(p.contains(&40) && p.iter().all(|x| (0..=40).contains(x)));
+        assert!(p.iter().filter(|&&x| x <= 10).count() < 2);
+        five += p.iter().any(|&x| x <= 5) as usize;
+        ten += p.iter().any(|&x| x <= 10) as usize;
+    }
+    let share = |k: usize| 100.0 * k as f32 / n as f32;
+    assert!((share(five) - 7.5).abs() < 1.0 && (share(ten) - 10.0).abs() < 1.0);
 }
 
 #[test]

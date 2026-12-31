@@ -569,6 +569,22 @@ pub fn auction_points(ends: [f32; 4]) -> [i16; 4] {
 /// practice games, in points.
 const MISJUDGED: usize = 4;
 
+/// The same for a practice game. In one of ten whoever has the fewest points gets
+/// even fewer, mostly 5 at most: then power can't be paid for, which has to be
+/// learned and happens by itself in only some 2% of the games.
+pub fn practice_points(mut ends: [f32; 4], rng: &mut Rng) -> [i16; 4] {
+    for x in &mut ends {
+        *x += rng.below(2 * MISJUDGED + 1) as f32 - MISJUDGED as f32;
+    }
+    let mut points = auction_points(ends);
+    if rng.below(10) == 0 {
+        let few = if rng.below(4) < 3 { rng.below(6) } else { 6 + rng.below(5) };
+        let last = points.iter_mut().min().unwrap();
+        *last = (*last).min(few as i16);
+    }
+    points
+}
+
 /// A map for a practice game. Games to judge by are on random boards that come
 /// up in practice and on others that never do, to see whether those are played
 /// as well.
@@ -1494,11 +1510,9 @@ pub fn solo(
         let own = start.elapsed() >= o.look_from;
         let mut new: Vec<&mut Game> = games.iter_mut().filter(|g| g.auction).collect();
         let starts: Vec<State> = new.iter().map(|g| g.state).collect();
-        for (g, mut ends) in new.iter_mut().zip(ask_ends(&starts, 0, ask, answer)?) {
-            for x in &mut ends {
-                *x += g.rng.below(2 * MISJUDGED + 1) as f32 - MISJUDGED as f32;
-            }
-            g.state.start_with(&auction_points(ends));
+        for (g, ends) in new.iter_mut().zip(ask_ends(&starts, 0, ask, answer)?) {
+            let points = practice_points(ends, &mut g.rng);
+            g.state.start_with(&points);
             g.auction = false;
         }
         std::thread::scope(|scope| {
