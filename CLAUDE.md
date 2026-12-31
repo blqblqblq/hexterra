@@ -44,6 +44,7 @@ that they need not be looked up again (the user, 29 Dec). Keep it up to date too
 | small-maps-start (30 Dec), half an hour from small-tiles: sees the map as an input instead of knowing it by heart | `nets/small-maps-start/final.pt` | On one look against small-tiles: base game 49.0% ±0.8, tiles and landscapes 51.0% ±0.9 |
 | **small-maps** (30 Dec), 4 hours from that on its own games on all maps; the one for any board, with everything new | `nets/small-maps/final.pt` | On one look against small-maps-start: original 50.5% ±0.8 (new things 52.7% ±0.9), other real maps 56% to 64%, unknown random boards 60.1% ±0.8. Against small-tiles on the original: 50.9% ±0.8, new things 51.9% ±0.9 |
 | big6-start (30 Dec), 2 hours from big5: the same strength, but it sees the map as an input, and knows the extra tiles and landscapes from small-tiles | `nets/big6-start/final.pt` | On one look, original map: 50.3% ±1.1 against big5, 50.5% ±1.1 against small-tiles with new things. On Fjords 39.0% ±1.6 against small-maps: it has not practised on other maps. Big6 begins from it |
+| **big6** (31 Dec), 8 hours from that on small-maps' games on all maps and 5M positions that go on from games of people; the best judge on any board | `nets/big6/final.pt` | With its own 4: 51.6% ±0.9 against big5 (original, base game); against small-maps with everything new 54.4% ±1.3 on the original, 61% to 65% on the other real maps, 65.6% ±1.0 on unknown random boards. On one look 51.2% ±1.0 against big5 and even with small-maps: 47.4% ±1.1 on the original, 50.1% ±1.0 on random boards |
 
 - `nets/small-tiles-first` is a run stopped after 33 minutes: it forgot the base game (44.4%).
 - **Small networks** (`.net`, `src/ai/net.rs`): 467k weights, run on the
@@ -187,6 +188,10 @@ the same as land.
   while it was on: 12.5 for the largest at the table, 11.8 after it faded. In
   matches without a nudge big2 gets 11.1 per player, hour 8 10.3.
 - An enlarged small network (1024x64) was hardly better than the small one.
+- Halfway a training the one look is much worse than at the end, while the judgement is
+  already good: big6 on Fjords against small-maps 33.9% after 2 hours, 49.6% after 6. The
+  steps are smaller then. Judge a run by its own 4 as well before stepping in.
+- 5M positions from 70,000 games of people were not learned by heart (big6: a gap of 2%).
 
 ## Pitfalls
 - Build into a short path, or linking fails:

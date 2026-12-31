@@ -78,11 +78,13 @@
              how it ended is not used, so every position has a result of its own. The
              move of the person is among the options compared. 8M moments to begin from,
              some 1.5M games: few are used twice.
-      3. [ ] Big6 learns from about 5M such positions next to those of small-maps' own
+      3. [x] Big6 learned from about 5M such positions next to those of small-maps' own
              games. Its log has a separate number for "from people", on games kept apart.
              Some 70 positions per human game (4 per game of its own), so watch that it
              does not learn those by heart and get worse elsewhere (the user): a brake
              does that by itself, see `CODE.md`, "Brake for games of people".
+             Done 31 Dec: a gap of 2% between games learned from and kept apart, the brake
+             never acted. It explains 79.9% of the lead there, big6-start and small-maps 78.1%.
       4. [ ] Judge it by the jumps in the user's own saved games too, not only by matches.
       Not used: the final scoring of Fire & Ice, games in which somebody dropped out,
       and factions of the expansion. Player names are left out. Full logs are closed to
@@ -220,7 +222,7 @@
          64.3% ±1.4, random boards that it never practised on 60.1% ±0.8. It did not
          learn boards by heart: it explains the lead no worse on new ones. On the new
          boards it levelled off after some 100 minutes, so now it makes games for big6.
-- [ ] **Big6** (the user, 30 Dec): big5 has never seen the tiles, landscapes or other maps.
+- [x] **Big6** (the user, 30 Dec): big5 has never seen the tiles, landscapes or other maps.
   1. [x] The same inputs as small-maps, with the same answers at first (30 Dec).
   2. [x] Done 30 Dec in two hours: `sh big/run-big6-start.sh`, log `nets/big6-start.log`. It
          copies big5, and small-tiles where there are extra tiles or landscapes: there
@@ -228,9 +230,9 @@
          original base game, 50.3% ±1.1, with its own 4 50.2% ±1.3; against small-tiles with
          tiles and landscapes 50.5% ±1.1; against small-maps on Fjords 39.0% ±1.6, as it has
          only seen the original map.
-  3. [ ] Games of small-maps on all maps: `sh big/run-small-maps-games.sh`, running on
-         30 Dec until 23:00; besides those the games it learned from itself, 7.2M positions.
-  4. [ ] Learn from both, some 8 hours: `sh big/run-big6.sh`, from big6-start, log
+  3. [x] Games of small-maps on all maps: `sh big/run-small-maps-games.sh`, 16.2M positions
+         on 30 Dec until 23:00; besides those the games it learned from itself, 7.2M positions.
+  4. [x] Learn from both, some 8 hours: `sh big/run-big6.sh`, from big6-start, log
          `nets/big6.log`. The user agreed (30 Dec): starts that evening. Tried for 25
          minutes on 30 Dec, resuming too. It learns from real results, as big5 can't judge what
          is new to it. `--remind 30`: on the original map it also stays close to what big6-start
@@ -238,6 +240,9 @@
          big6-start with it, 0.7 without; on the other maps it made no difference (one try
          each). It may also hold it back there: if big6 does not beat big5 on the original
          map, go on with less.
+         Done 31 Dec, 07:11 (strength: `CLAUDE.md`). Its judgement is clearly better than
+         small-maps' on every map, its one look only as good. On the original map it is
+         hardly better than big5 (51.6% ±0.9), perhaps because of that reminder.
 - [ ] **Look for the fairest board** (the user, 29 Dec), once a network plays any board
       well: let it play many games on each of many random boards and keep those where all
       14 factions score about equally. First measure the same on the five real boards,
