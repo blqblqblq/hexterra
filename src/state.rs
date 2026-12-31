@@ -747,6 +747,18 @@ impl State {
         s
     }
 
+    /// Lets every seat start with other points than 20, as after an auction.
+    /// Before anyone has done anything, and with all factions chosen.
+    pub fn start_with(&mut self, points: &[i16]) {
+        assert_eq!(points.len(), self.n as usize, "points for every seat");
+        assert!(self.at_start(), "the game has begun");
+        self.seats.iter_mut().zip(points).for_each(|(p, &vp)| p.vp = vp);
+    }
+    /// Whether all factions are known and nothing was built yet.
+    pub fn at_start(&self) -> bool {
+        self.players().iter().all(|p| p.faction != NONE && p.all == 0)
+    }
+
     /// The map this game is played on, and its number for `map_of`.
     #[inline(always)]
     pub fn map(&self) -> &'static Map {

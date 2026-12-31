@@ -127,6 +127,49 @@
       First compare on the same stock, an hour each: usual, one move later, half and half,
       and with real results. Judge by: jumps per own move, points and lead off per round,
       and matches.
+      The good ones of the four are all kept (`nets/small3-now`, `-later`, `-both`, `-real`; 4.5 MB each).
+- [ ] **A fixed group of opponents for every new network** (the user, 31 Dec): is it better in
+      general, or only against the one before it? Matches against each of the four small3 mixes
+      that is good, and next to those against networks that learned another way, because the four
+      come from the same network and the same games: small-maps, big6 and, in the base game on the
+      original map, big5 and small2-full. Every network the same setups, on the original map and on
+      new random boards; one table of all against all. Better in general is: ahead of the one before
+      it against most of the others too. Start with the four themselves once they are done.
+      Now a match has only two networks at a table; with three or four different ones it
+      would be closer to a real game (not built).
+- [ ] **Auction starts are the default from 31 Dec on** (the user: that is how the game is generally
+      played; every network must be able to play with it). Practice games of new trainings:
+      `--starts 0.75`: three quarters begin with the points that an auction gives, by what the
+      judge thinks of the seats in that game (`auction_points` in `big.rs`), a few points off at
+      random. No extra games with very low points (the user).
+      In 6,000 random setups the lowest start at the table was 5 or less in 1 to 3%, 10 or less
+      in 4 to 9% and 15 or less in 12 to 20%, half of the time below about 23. The rest has 20 each. Matches:
+      `party.py --auction`, next to some with 20 each. It matters
+      most for networks that play to win: with 20 each a weak faction has hardly a chance, so
+      they learned who wins from unfair games.
+- [ ] **Networks with very different styles** (the user, 31 Dec; the PC may train until 1 Jan, 11:00,
+      without asking).
+      As opponents for the group above, and perhaps against landing in a local optimum.
+      1. [x] Three or four different networks at one table (the user finds this interesting).
+             Built 31 Dec: `big/party.py`, `src/ai/party.rs`.
+      2. [ ] Play to win, revisited. The pilot of 25 Dec (`nets/pilot-win.log`: 48.1% with weight 0.7,
+             45.9% for winning only, 49.9% with 0.5) was one hour with an old small network that had to
+             learn from nothing who wins. The transformers have always predicted that, and the points
+             of all four players. So first test without training: big6 or small3 with its own 4 judges by
+             another goal (`Value::new` in `search.rs`), against itself with the usual one:
+             - the chance of winning, mixed with the lead (`win=0.3`, `0.5`, `0.7`, `1`; exists);
+             - softer: own points minus a weighted average of the others, weights
+               exp(points / T). T very large is the lead of now, T very small looks only at the strongest.
+               With T = 10 and others at leads of +20, +5 and -15 they count for 80%, 18% and 2%.
+               Built 31 Dec (`strong=T`). Try T = 5, 10, 20.
+             Judge by wins, not by points. The shortlist is still made for the usual lead, so a small
+             gain counts. The goal that does best gets a training, so that the one look learns it too.
+      3. [ ] A town lover and an area lover: imagined extra points per town, or per building in the
+             largest area (built 31 Dec: `Taste` in `src/ai/taste.rs`, `--taste town=5`). Known from big2: up to 1 point per
+             building costs nothing, 2 or more makes it weaker, and the style is gone once the nudge
+             fades. So here it stays on, in training and in matches, and the one look learns the choices
+             with it. The points it expects include the extra ones, so that it plans for them. Watch that they do not become too weak:
+             beating a bad player says little.
 - [ ] **Who is right where the user and the network disagree** (the user, 30 Dec). Copying
       the user's games would be learned by heart (664 decisions). Instead `examples/disagree.rs`
       plays both moves out, 300 games each, and the results decide.
@@ -159,8 +202,9 @@
       town with F11: a turn earlier it did not see that the double dig and the town both fit.
       Before small3: make a new copy of `big` for its games, with the new rule for the
       second spade (`CLAUDE.md`) and the better ways to pay (`Payment` in `plan.rs`).
-      Its games all start with 20 points; other starts are for small3-auction (the user,
-      30 Dec, see the faction auction).
+      The first 2.5M positions all start with 20 points. The games added after that, for the
+      full training, mostly have auction starts (the user, 31 Dec), so small3-auction may not
+      be needed any more.
       A move that needs a follow-up the bot does not see looks worse here than it is.
       Against landing in a local optimum (asked by the user, 30 Dec; not planned yet): a
       network that predicts people's moves takes a seat in some practice games or proposes

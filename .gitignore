@@ -21,3 +21,4 @@ nets/*/*
 !nets/small-maps/final.pt
 !nets/big6-start/final.pt
 !nets/big6/final.pt
+!nets/small3-*/final.pt

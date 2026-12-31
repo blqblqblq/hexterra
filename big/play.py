@@ -69,6 +69,8 @@ a.add_argument("--quick", action="store_true", help="choose in one look with a `
 a.add_argument("--human", type=Path, help="games of people, made by `human`: every game begins from a moment in one of those")
 a.add_argument("--from-human", type=float, default=1, help="share of the games that do")
 a.add_argument("--lessons", action="store_true", help="with --player: save what the net thinks of positions now and after the best move")
+a.add_argument("--starts", type=float, default=0, help="share of the games in which players start with the points that an auction gives, by what this network thinks of the seats, instead of 20 each")
+a.add_argument("--taste", default="", help="what everyone plays for, see `Taste` in src/ai/taste.rs")
 a.add_argument("--clockwise", action="store_true", help="the old turn order")
 o = a.parse_args()
 torch.cuda.set_per_process_memory_fraction(o.memory)
@@ -91,6 +93,10 @@ if o.human:
     cmd += ["--human", o.human, "--from-human", o.from_human]
 if o.lessons:
     cmd += ["--lessons"]
+if o.starts:
+    cmd += ["--starts", o.starts]
+if o.taste:
+    cmd += ["--taste", o.taste]
 if o.boards:
     cmd += ["--wide", "--boards", o.boards, "--random", o.random]
 # Below normal priority, so that the computer stays usable.

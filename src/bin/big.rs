@@ -7,6 +7,8 @@ use hexterra::ai::{
     bot::Bot,
     human,
     net::Net,
+    party::{party, Guest, Party},
+    taste::Taste,
     train::Play,
 };
 use hexterra::board::*;
@@ -80,6 +82,20 @@ big match RIVAL [options]   let the big network play, which answers on stdin;
                             one look; 1 plays what comes first
   --rival-look N            the same for a RIVAL `big` (default 0: as --top)
   --setups N, --tables N    six games each; games at the same time (60, 256)
+big party [options]         up to four different big networks at a table, which all
+                            answer on stdin; how every game ended as JSON
+  --guest LOOK,TASTE        once per network: the length of its own shortlist,
+                            and what it is after (see --taste), which may lack
+  --setups N, --tables N    four games each; games at the same time
+  --auction                 everyone starts with the points that an auction
+                            gives, by what they think of the seats on average
+--starts X (solo)           share of the games in which players start with the
+                            points that an auction gives, instead of 20 each
+--taste T (solo)            what everyone plays for: a list of town=X and area=X
+                            (extra points per town, and at the end per building
+                            in the largest area), strong=X (opponents who will
+                            end with X more points count e times as much), win=X
+                            (how much the chance of winning counts, 0 to 1)
 All: --threads N, --seed N, --clockwise (the old turn order), --extra-tiles,
      --landscapes\n\
      --map NAME (layout, collect and match: another map than the original),
@@ -108,11 +124,14 @@ fn run() -> Result<(), String> {
     }
     let mix = given("--mix");
     let lessons = given("--lessons");
+    let auction = given("--auction");
     big::WIDE.store(given("--wide"), std::sync::atomic::Ordering::Relaxed);
     if let Some(k) = args.iter().position(|a| a == "--map").filter(|k| k + 1 < args.len()) {
         let name = args.drain(k..k + 2).nth(1).unwrap();
         let map = find_map(&name).ok_or(format!("unknown map: {name}"))?;
-        if map != BASE_MAP && !["layout", "collect", "match"].map(String::from).contains(&args[0]) {
+        if map != BASE_MAP
+            && !["layout", "collect", "match", "party"].map(String::from).contains(&args[0])
+        {
             return Err("networks train on the original map only".into());
         }
         MAP.store(map, std::sync::atomic::Ordering::Relaxed);
@@ -150,13 +169,33 @@ fn run() -> Result<(), String> {
     let tries = decimal(take("--tries"), 0.0)?;
     let trace = decimal(take("--trace"), big::Practice::default().trace)?.clamp(0.0, 1.0);
     let keep = number(take("--keep"), 1)?.max(1);
+    let starts = decimal(take("--starts"), 0.0)?;
+    let taste = Taste::parse(&take("--taste").unwrap_or_default())?;
+    let mut party_of = vec![];
+    while let Some(text) = take("--guest") {
+        let (look, taste) = text.split_once(',').unwrap_or((&text, ""));
+        let look = number(Some(look.into()), 1)?.max(1);
+        party_of.push(Guest { look, taste: Taste::parse(taste)? });
+    }
     let boards = take("--boards");
     if let Some(path) = &boards {
         load_boards(Path::new(path)).map_err(|e| format!("{path}: {e}"))?;
     }
     let random = decimal(take("--random"), 0.2)?;
     let maps = boards.is_some().then_some(random);
-    let how = big::Practice { area, keep, openings, again, mix, tries, trace, maps, lessons };
+    let how = big::Practice {
+        area,
+        keep,
+        openings,
+        again,
+        mix,
+        tries,
+        trace,
+        maps,
+        lessons,
+        taste,
+        starts,
+    };
     let human = match take("--human") {
         Some(path) => {
             Some(human::Human::load(Path::new(&path)).map_err(|e| format!("{path}: {e}"))?)
@@ -194,7 +233,7 @@ fn run() -> Result<(), String> {
     if boards.is_some() && !wide {
         return Err("--boards needs --wide".into());
     }
-    if wide && !["layout", "solo", "match"].contains(&words[0]) {
+    if wide && !["layout", "solo", "match", "party"].contains(&words[0]) {
         return Err(format!("{} does not know --wide", words[0]));
     }
     match words[..] {
@@ -254,6 +293,9 @@ fn run() -> Result<(), String> {
             }
             if lessons && (guests.is_none() || !look_from.is_zero()) {
                 return Err("--lessons needs --guests and --look-from 0".into());
+            }
+            if lessons && taste.counts_differently() {
+                return Err("the judge of --lessons knows only the usual points".into());
             }
             let o = big::Solo {
                 helper,
@@ -352,6 +394,29 @@ fn run() -> Result<(), String> {
                 r.winner_points
             );
             let send = ask.write_all(&0u32.to_le_bytes()).and_then(|_| writeln!(ask, "{text}"));
+            send.and_then(|_| ask.flush()).map_err(|e| e.to_string())
+        }
+        ["party"] => {
+            if party_of.is_empty() || party_of.len() > 16 {
+                return Err("--guest once per network, 16 at most".into());
+            }
+            let seed = 1_000_000_007u64.wrapping_mul(seed);
+            let boards = boards.is_some();
+            let o = Party { guests: party_of, setups, seed, threads, tables, boards, auction };
+            let (mut ask, mut answer) =
+                (std::io::BufWriter::new(std::io::stdout().lock()), std::io::stdin().lock());
+            let all = party(&o, &mut ask, &mut answer).map_err(|e| e.to_string())?;
+            let text: Vec<String> = all
+                .iter()
+                .map(|x| {
+                    format!(
+                        "[{},{:?},{:?},{:?},{:?},{:?},{:?}]",
+                        x.setup, x.who, x.factions, x.points, x.towns, x.area, x.starts
+                    )
+                })
+                .collect();
+            let send = ask.write_all(&0u32.to_le_bytes());
+            let send = send.and_then(|_| writeln!(ask, "[{}]", text.join(",")));
             send.and_then(|_| ask.flush()).map_err(|e| e.to_string())
         }
         _ => Err(format!("cannot make sense of: {}", words.join(" "))),

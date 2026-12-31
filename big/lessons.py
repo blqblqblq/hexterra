@@ -68,7 +68,7 @@ def main():
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     a.add_argument("start", type=Path, help="the small network to go on from, and to play against")
     a.add_argument("out", type=Path)
-    a.add_argument("--stock", type=Path, required=True)
+    a.add_argument("--stock", type=Path, nargs="+", required=True, help="folders; positions of all count equally")
     a.add_argument("--mix", default="1,1,0", help="of now, later and real")
     a.add_argument("--exe", type=Path, default=Path(__file__).parent / "big-lessons.exe")
     a.add_argument("--boards", type=Path, default=Path("D:/hexterra/boards/random-1.bin"))
@@ -99,7 +99,8 @@ def main():
     step, spent = (d["step"], d["spent"]) if d else (0, 0.0)
     for x, s in zip(opts, d["opts"] if d else []):
         x.load_state_dict(s)
-    note(o.stock, f"- {time.strftime('%F')}: training of `{o.out.as_posix()}`, mix of now, later and real {o.mix}")
+    for folder in o.stock:
+        note(folder, f"- {time.strftime('%F')}: training of `{o.out.as_posix()}`, mix of now, later and real {o.mix}")
     pools = [Pool(layout, o.stock, "solo", o.pool, 40_000, kind) for kind in ("les", "look")]
     for pool in pools:
         pool.seen.clear()

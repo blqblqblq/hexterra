@@ -14,6 +14,7 @@ use super::human::Human;
 use super::net::*;
 use super::plan::{plans, Plan};
 use super::search::{pick, study, Budget, Settings};
+use super::taste::Taste;
 use super::train::Play;
 use crate::board::*;
 use crate::data::*;
@@ -74,7 +75,7 @@ fn decision_on(map: u32) -> usize {
 /// The last of the random boards, so many, are only for games to judge by.
 pub const HELD_BOARDS: usize = 2000;
 /// Those for practice and the others, as numbers of maps.
-fn boards_for(judging: bool) -> std::ops::Range<usize> {
+pub(super) fn boards_for(judging: bool) -> std::ops::Range<usize> {
     let (from, to) = (MAPS.len(), MAPS.len() + board_count());
     let middle = to - HELD_BOARDS.min(board_count() / 2);
     if judging {
@@ -556,6 +557,18 @@ pub fn mixed(factions: Vec<u8>, rng: &mut Rng) -> Config {
     Config { extra, landscapes, pass_order, ..config(factions) }
 }
 
+/// Points to start with after an auction in which everyone knows how many points
+/// the seats will end with if all start with 20: whoever gets a better one pays
+/// the difference, and the worst is taken for 40.
+pub fn auction_points(ends: [f32; 4]) -> [i16; 4] {
+    let worst = ends.iter().copied().fold(f32::INFINITY, f32::min);
+    ends.map(|x| (40.0 - (x - worst)).round().clamp(0.0, 40.0) as i16)
+}
+
+/// How far a player's idea of what a seat is worth may be off in the auctions of
+/// practice games, in points.
+const MISJUDGED: usize = 4;
+
 /// A map for a practice game. Games to judge by are on random boards that come
 /// up in practice and on others that never do, to see whether those are played
 /// as well.
@@ -639,12 +652,20 @@ pub struct Practice {
     /// The first rival plays everything, and network 0 only says what it thinks
     /// of some positions: now, and after the best move. See `Taught`.
     pub lessons: bool,
+    /// What everyone plays for. If points count differently, that is also what
+    /// it learns to expect; the chance of winning stays that of the real game.
+    pub taste: Taste,
+    /// Share of its own games in which players start with the points that an
+    /// auction gives, as network 0 judges the seats. Not if they choose their
+    /// factions.
+    pub starts: f32,
 }
 impl Default for Practice {
     fn default() -> Self {
         let (area, keep, openings, again) = (0.0, 1, 0.0, 0.0);
         let (mix, tries, trace) = (false, 0.0, LAMBDA);
-        Practice { area, keep, openings, again, mix, tries, trace, maps: None, lessons: false }
+        let (maps, lessons, taste, starts) = (None, false, Taste::default(), 0.0);
+        Practice { area, keep, openings, again, mix, tries, trace, maps, lessons, taste, starts }
     }
 }
 
@@ -725,12 +746,13 @@ fn teach(
     knows: bool,
     trust: f32,
     lambda: f32,
+    taste: &Taste,
     guess_at: &mut impl FnMut(&State) -> [[f32; 2]; 4],
     mut keep: impl FnMut() -> bool,
     flags: u8,
     out: &mut Vec<u8>,
 ) {
-    let score = |s: &State| -> [f32; 4] { std::array::from_fn(|q| s.players()[q].vp as f32) };
+    let score = |s: &State| -> [f32; 4] { std::array::from_fn(|q| taste.points(s, q)) };
     let last = score(end);
     let mut later = last;
     // Further points and the chance of winning, for every seat.
@@ -862,7 +884,8 @@ pub fn play_game(
             [own, win]
         })
     };
-    teach(&steps, &s, knows, TRUST, how.trace, &mut guess, || rng.below(how.keep) == 0, flags, out);
+    let keep = || rng.below(how.keep) == 0;
+    teach(&steps, &s, knows, TRUST, how.trace, &how.taste, &mut guess, keep, flags, out);
     for (after, seat, x) in aside {
         write(&after, seat, &x, flags, out);
     }
@@ -1029,6 +1052,44 @@ fn look_answer(asks: &[(&State, &[Plan])], answer: &mut impl Read) -> io::Result
         Ok(said.as_chunks().0.iter().map(|&b| f32::from_le_bytes(b)).collect())
     };
     asks.iter().map(each).collect()
+}
+
+/// Lets network `who` compare the options of all these in one look.
+pub(super) fn ask_options(
+    asks: &[(&State, &[Plan])],
+    who: u8,
+    threads: usize,
+    ask: &mut impl Write,
+    answer: &mut impl Read,
+) -> io::Result<Vec<Vec<f32>>> {
+    let mut question = look_question(asks, threads);
+    question[3] |= who << (WHO - 24);
+    ask.write_all(&question)?;
+    ask.flush()?;
+    look_answer(asks, answer)
+}
+
+/// How many points every seat will end with in these games, by network `who`.
+pub(super) fn ask_ends(
+    all: &[State],
+    who: u8,
+    ask: &mut impl Write,
+    answer: &mut impl Read,
+) -> io::Result<Vec<[f32; 4]>> {
+    if all.is_empty() {
+        return Ok(vec![]);
+    }
+    let input = input_on(all[0].map_number());
+    let mut inputs = vec![0; all.len() * input];
+    all.iter().zip(inputs.chunks_mut(input)).for_each(|(s, x)| encode(s, 0, x));
+    ask.write_all(&(all.len() as u32 | (who as u32) << WHO).to_le_bytes())?;
+    ask.write_all(&inputs)?;
+    ask.flush()?;
+    let mut said = vec![0u8; 4 * ANSWER * all.len()];
+    answer.read_exact(&mut said)?;
+    let said: Vec<f32> = said.as_chunks().0.iter().map(|&b| f32::from_le_bytes(b)).collect();
+    let end = |(s, x): (&State, &[f32])| std::array::from_fn(|q| s.players()[q].vp as f32 + x[q]);
+    Ok(all.iter().zip(said.chunks(ANSWER)).map(end).collect())
 }
 
 /// Numbers of the options, best first.
@@ -1214,6 +1275,9 @@ pub struct Solo {
 
 struct Game {
     state: State,
+    /// Whether an auction still has to tell with how many points everyone
+    /// starts.
+    auction: bool,
     rng: Rng,
     sets: [Settings; 4],
     temperature: f32,
@@ -1270,7 +1334,7 @@ const ODD: f32 = 1.5;
 
 /// What the big network answers per position: every player's further points,
 /// chance of winning and final size of the largest area.
-const ANSWER: usize = 12;
+pub(super) const ANSWER: usize = 12;
 
 /// Where a question says which network must answer.
 pub const WHO: u32 = 26;
@@ -1295,7 +1359,7 @@ impl Game {
                 break x;
             }
         };
-        (self.state, self.person) = (state, person);
+        (self.state, self.person, self.auction) = (state, person, false);
         self.flags |= PEOPLE;
         (self.opening, self.task, self.forced) = (None, None, false);
         // Who was the last to move matters little; what it was worth is not
@@ -1368,7 +1432,9 @@ pub fn solo(
     let start = Instant::now();
     let deal = |k: usize| {
         let mut rng = Rng::new(o.seed.wrapping_mul(1_000_003).wrapping_add(k as u64));
-        let factions = if rng.below(4) == 0 { vec![] } else { random_factions(&mut rng) };
+        // With an auction the factions are there from the start.
+        let choose = if o.how.starts > 0.0 { 12 } else { 4 };
+        let factions = if rng.below(choose) == 0 { vec![] } else { random_factions(&mut rng) };
         let mut cfg = if o.how.mix { mixed(factions, &mut rng) } else { config(factions) };
         let judged = k.is_multiple_of(HELD);
         if let Some(random) = o.how.maps {
@@ -1378,8 +1444,10 @@ pub fn solo(
         let opening = Opening::draw(&state, o.how.openings, &mut rng);
         let task = if judged { None } else { Try::draw(&cfg, o.how.tries, &mut rng) };
         let from = o.human.as_ref().filter(|x| (rng.below(1000) as f32) < 1000.0 * x.1);
+        let auction = (rng.below(1000) as f32) < 1000.0 * o.how.starts && state.at_start();
         let mut game = Game {
             state,
+            auction,
             opening,
             task,
             cut: false,
@@ -1424,6 +1492,15 @@ pub fn solo(
     loop {
         let share = games.len().div_ceil(o.threads);
         let own = start.elapsed() >= o.look_from;
+        let mut new: Vec<&mut Game> = games.iter_mut().filter(|g| g.auction).collect();
+        let starts: Vec<State> = new.iter().map(|g| g.state).collect();
+        for (g, mut ends) in new.iter_mut().zip(ask_ends(&starts, 0, ask, answer)?) {
+            for x in &mut ends {
+                *x += g.rng.below(2 * MISJUDGED + 1) as f32 - MISJUDGED as f32;
+            }
+            g.state.start_with(&auction_points(ends));
+            g.auction = false;
+        }
         std::thread::scope(|scope| {
             games.chunks_mut(share).for_each(|part| {
                 scope.spawn(|| part.iter_mut().for_each(|g| list(o, g, own)));
@@ -1442,11 +1519,7 @@ pub fn solo(
                 if asks.is_empty() {
                     continue;
                 }
-                let mut question = look_question(&asks, o.threads);
-                question[3] |= who << (WHO - 24);
-                ask.write_all(&question)?;
-                ask.flush()?;
-                let mut said = look_answer(&asks, answer)?.into_iter();
+                let mut said = ask_options(&asks, who, o.threads, ask, answer)?.into_iter();
                 for (g, _) in games.iter_mut().zip(open).filter(|x| x.1) {
                     let scores = said.next().unwrap();
                     if g.full {
@@ -1479,9 +1552,9 @@ pub fn solo(
         let mut said = said.chunks(ANSWER);
         for g in &mut games {
             if !g.options.is_empty() && o.how.lessons {
-                learn_from(g, &mut said, &mut done[1]);
+                learn_from(g, &o.how.taste, &mut said, &mut done[1]);
             } else if !g.options.is_empty() {
-                decide(g, &mut said, &mut done[1]);
+                decide(g, &o.how.taste, &mut said, &mut done[1]);
             }
             if g.state.is_over() {
                 write_taught(g, &mut done[2]);
@@ -1493,6 +1566,7 @@ pub fn solo(
                     true,
                     0.0,
                     o.how.trace,
+                    &o.how.taste,
                     never,
                     keep,
                     g.flags,
@@ -1528,6 +1602,7 @@ pub fn solo(
                 if g.flags & JUDGE == 0 && again && !waiting.is_empty() {
                     let step = waiting.swap_remove(g.rng.below(waiting.len()));
                     (g.state, g.opening, g.task, g.forced) = (step.state, None, None, false);
+                    g.auction = false;
                     g.steps.push(step);
                 }
             }
@@ -1744,7 +1819,12 @@ fn ask_about(games: &[Game], lessons: bool) -> Vec<u8> {
 
 /// What the big network thinks of a position and of the options there becomes
 /// a lesson. The game stays where it is.
-fn learn_from<'a>(g: &mut Game, said: &mut impl Iterator<Item = &'a [f32]>, out: &mut Vec<u8>) {
+fn learn_from<'a>(
+    g: &mut Game,
+    taste: &Taste,
+    said: &mut impl Iterator<Item = &'a [f32]>,
+    out: &mut Vec<u8>,
+) {
     let (seat, view) = (g.state.to_move(), g.last);
     let mut turned = |from: usize| -> [[f32; 2]; 4] {
         let x = said.next().unwrap();
@@ -1756,11 +1836,9 @@ fn learn_from<'a>(g: &mut Game, said: &mut impl Iterator<Item = &'a [f32]>, out:
         .iter()
         .map(|p| if p.after.is_over() { [[0.0; 2]; 4] } else { turned(seat) })
         .collect();
-    let lead = |(p, x): (&Plan, &[[f32; 2]; 4])| {
-        let theirs = (0..4).filter(|&q| q != seat).map(|q| x[q][0]).sum::<f32>() / 3.0;
-        margin(&p.after, seat) + x[seat][0] - theirs
-    };
-    let values: Vec<f32> = options.iter().zip(&after).map(lead).collect();
+    let worth =
+        |(p, x): (&Plan, &[[f32; 2]; 4])| taste.worth(&p.after, seat, x.map(|x| x[0]), x[seat][1]);
+    let values: Vec<f32> = options.iter().zip(&after).map(worth).collect();
     remember(&g.state, &options, &values, g.flags, out);
     let best = ranked(&values)[0];
     let (s, x) = (&options[best].after, &after[best]);
@@ -1800,7 +1878,12 @@ fn write_taught(g: &Game, out: &mut Vec<u8>) {
 }
 
 /// Picks one of the options, mostly a good one, and saves how they compare.
-fn decide<'a>(g: &mut Game, said: &mut impl Iterator<Item = &'a [f32]>, out: &mut Vec<u8>) {
+fn decide<'a>(
+    g: &mut Game,
+    taste: &Taste,
+    said: &mut impl Iterator<Item = &'a [f32]>,
+    out: &mut Vec<u8>,
+) {
     let seat = g.state.to_move();
     let mut t = Thinker::default();
     let mut guesses = vec![];
@@ -1814,27 +1897,25 @@ fn decide<'a>(g: &mut Game, said: &mut impl Iterator<Item = &'a [f32]>, out: &mu
             }
             size = x[8];
         }
-        let theirs = (0..4).filter(|&q| q != seat).map(|q| guess[q][0]).sum::<f32>() / 3.0;
-        t.values.push(margin(after, seat) + guess[seat][0] - theirs + g.sets[seat].area * size);
+        let worth = taste.worth(after, seat, guess.map(|x| x[0]), guess[seat][1]);
+        t.values.push(worth + g.sets[seat].area * size);
         guesses.push(guess);
     }
     if g.options.len() > 1 {
         remember(&g.state, &g.options, &t.values, g.flags, out);
     }
-    let vp = |s: &State, q: usize| s.players()[q].vp as f32;
+    // How good a position turns out to be is always told in points of lead.
+    let fair = Taste { strong: 0.0, win: 0.0, ..*taste };
     let last = if g.since == 0 { g.steps.last_mut() } else { None };
     if let Some(Step { guess, surprise, .. }) = last {
         // Is the best option as good as this position promised?
-        let lead = |s: &State, x: &[[f32; 2]; 4]| {
-            margin(s, seat) + x[seat][0]
-                - (0..4).filter(|&q| q != seat).map(|q| x[q][0]).sum::<f32>() / 3.0
-        };
+        let lead = |s: &State, x: &[[f32; 2]; 4]| fair.worth(s, seat, x.map(|x| x[0]), 0.0);
         let leads = g.options.iter().zip(&guesses).map(|(p, x)| lead(&p.after, x));
         let best = ranked(&leads.collect::<Vec<_>>())[0];
         let (after, x) = (&g.options[best].after, &guesses[best]);
         let worth = std::array::from_fn(|q| {
             let win = if after.is_over() { won(after, q) } else { x[q][1] };
-            [x[q][0] + vp(after, q) - vp(&g.state, q), win]
+            [x[q][0] + fair.points(after, q) - fair.points(&g.state, q), win]
         });
         match guess {
             None => *guess = Some(worth),

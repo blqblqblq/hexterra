@@ -18,6 +18,8 @@ Written 29 Dec 2026 from the code and the logs.
 | `src/ai/plan.rs` | `plans`: every sensible complete decision (a `Plan`: action, conversions, follow-ups). `Payment::cover` finds at most three ways to pay for an action (`First`), four for Alchemists; since 30 Dec none that is simply worse than another (`payments_waste_nothing` tries them all) |
 | `src/ai/features.rs` | inputs of the small `.net` networks; its dense part is also input of the `.pt` ones |
 | `src/ai/big.rs` | everything of the `.pt` networks on the Rust side: inputs, options, practice games, matches, the link to Python |
+| `src/ai/taste.rs` | `Taste`: what a player is after: extra points per town or building in the area, the strongest opponents counting more, the chance of winning |
+| `src/ai/party.rs` | matches with several big networks at a table, with `big/party.py` |
 | `src/ai/human.rs` | games of people: `rebuild` works out the moves, `Human::moment` gives a position from one |
 | `src/ai/search.rs` | reading ahead, `Memory` (what is kept between turns), `advise` (Show best move) |
 | `src/ai/bot.rs` | `Bot::parse`: names such as `FILE@200,width=8` |
@@ -33,6 +35,7 @@ Written 29 Dec 2026 from the code and the logs.
 | `big/lessons.py` | trains a small network with what a big one thinks of positions now and one move later, and real results (small3) |
 | `big/play.py` | a network plays itself and saves games, without learning; `--boards --mix --quick` as in `live.py` |
 | `big/humans.py` | the monthly files of terra.snellman.net in a short form, without names |
+| `big/party.py` | up to four different networks at a table, each with its own goal: `A.pt B.pt,look=4,strong=10`; `--auction`, `--factions` |
 | `big/match.py`, `serve.py`, `label.py` | a match; answers for boards and `ai`; positions for copying into a `.net` |
 | `examples/` | `jumps` (surprises), `climb` (whether what a network expects rises during a game, on instinct or reading ahead), `disagree` (plays out a person's move and the network's favourite from saved games, to see who was right), `pace` (lines per second), `persistent`, `digging`, `bench`, `boards` (a page of random boards) |
 
@@ -200,6 +203,17 @@ The three kinds of extra tiles have one input: all in play or none.
   `stop` in its own folder.
 - The scripts `big/run-*.sh` hold the exact commands and end with the final matches.
 
+### Goals and auction starts (31 Dec)
+- `--taste` of `big solo` (`play.py`, `live.py`) and per network in `party.py`: `town=X`, `area=X`
+  (points that the network also learns to expect; the chance of winning stays that of the real game),
+  `strong=T` (an opponent who will end with T more points counts e times as much), `win=0..1`. A
+  network that learned with `town` must also play its matches with it, or its judgement forgets
+  the towns it has. The one look has its goal from the training.
+- `--starts X`: that share of the games begins with the points that an auction gives. Network 0
+  says what every seat will end with; `auction_points` lets the worst begin with 40 and the
+  others with as many fewer as they are better, in practice games up to 4 points off at random.
+  In `party.py --auction` all networks at the table judge that together.
+
 ### Games of people (30 Dec)
 - `D:/hexterra/human`: `events/` has the 166 monthly files of terra.snellman.net,
   `games.txt` what `humans.py` keeps of them (71,000 games of four), `rebuilt.txt` what
@@ -236,6 +250,7 @@ have the old format (679, 724, 1209), the others the new one (710, 755, 1240).
 | `big-tiles.exe` | new format, `--map`, `--extra-tiles`, `--landscapes`, `--mix`, `--tries`, `--trace` | small-tiles, `live.py` |
 | `big-maps.exe` | `boards`, `--wide`, `--boards`, `--random` | small-maps, `anymap.py` |
 | `big-human.exe` | `solo --human` | `run-small-maps-people.sh` |
+| `big-styles.exe` | `party`, `--taste`, `--starts` | everything from 31 Dec on |
 | `big-lessons.exe` | `solo --lessons`; the first with the new rule for the second spade and the better payments | small3 |
 
 Use `--exe big/big-maps.exe` for matches (`--map NAME`, `--boards FILE`); it works for all networks, old ones too. Give a new copy its own name instead of
@@ -271,5 +286,5 @@ by side with `--test NAME`. `memory_gives_advice` in `big` fails every time sinc
 least 29 Dec (`kept.size() > 1`, not looked into yet). Per file:
 `rules` (55 tests, one small position per rule), `random` (whole random games with checks,
 also with extra tiles and landscapes), `replay` (two real games from Snellman's site),
-`human` (one real game rebuilt), `ai` (plans, `.net` networks, search), `big` (inputs, practice games, matches,
+`styles` (goals, auction starts, several networks at a table), `human` (one real game rebuilt), `ai` (plans, `.net` networks, search), `big` (inputs, practice games, matches,
 `Memory`; without a graphics card), `wide` (all maps and random boards), `board` (maps, masks and random boards).

@@ -136,6 +136,8 @@ def main():
     a.add_argument("--tries", type=float, default=0.3, help="share of the games with something new in which a player must try that")
     a.add_argument("--openings", type=float, default=0.1, help="share of the games with or without a forced stronghold")
     a.add_argument("--trace", type=float, default=0.99, help="what is left of the real result after each move, against its own later guess")
+    a.add_argument("--starts", type=float, default=0, help="share of the games in which players start with the points that an auction gives, by what this network thinks of the seats, instead of 20 each")
+    a.add_argument("--taste", default="", help="what everyone plays for, see `Taste` in src/ai/taste.rs; then --remind 0, or it is pulled back")
     a.add_argument("--tables", type=int, default=12288)
     a.add_argument("--programs", type=int, default=3, help="that play games, so that some play while others wait for answers")
     a.add_argument("--threads", type=int, default=3, help="of each program")
@@ -178,6 +180,8 @@ def main():
            "--look-from", 0, "--sparse", o.sparse, "--keep", 1, "--tables", o.tables // o.programs, "--threads", o.threads, "--chunk", 8192]
     if o.boards:
         cmd += ["--wide", "--boards", o.boards, "--random", o.random]
+    if o.starts or o.taste:
+        cmd += ["--starts", o.starts, "--taste", o.taste]
     # Below normal priority, so that the computer stays usable.
     programs = [subprocess.Popen([str(c) for c in cmd + ["--prefix", f"{prefix}-{k}", "--seed", seed * 10 + k]], stdin=subprocess.PIPE,
                                  stdout=subprocess.PIPE, stderr=open(o.out / "games.log", "a"), creationflags=0x4000) for k in range(o.programs)]

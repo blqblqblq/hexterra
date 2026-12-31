@@ -652,6 +652,7 @@ fn solo_games(again: f32, sparse: usize, rivals: usize, guests: bool, mix: bool)
             trace: 0.96,
             maps: None,
             lessons: false,
+            ..Practice::default()
         },
         fade: [std::time::Duration::from_secs(0), std::time::Duration::from_secs(60)],
         chunk: 200,
@@ -701,8 +702,14 @@ fn solo_games(again: f32, sparse: usize, rivals: usize, guests: bool, mix: bool)
 #[test]
 fn lessons_are_saved() {
     let dir = std::env::temp_dir().join(format!("hexterra-lessons-{}", std::process::id()));
-    let how =
-        Practice { mix: true, tries: 0.3, openings: 0.5, lessons: true, ..Practice::default() };
+    let how = Practice {
+        mix: true,
+        tries: 0.3,
+        openings: 0.5,
+        lessons: true,
+        starts: 0.5,
+        ..Practice::default()
+    };
     let o = Solo {
         helper: Arc::new(Net::new(&mut Rng::new(1))),
         top: 4,

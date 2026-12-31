@@ -13,6 +13,8 @@ pub mod features;
 pub mod greedy;
 pub mod human;
 pub mod net;
+pub mod party;
 pub mod plan;
 pub mod search;
+pub mod taste;
 pub mod train;

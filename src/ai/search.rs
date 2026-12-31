@@ -15,6 +15,7 @@ use super::bot::{margin, won};
 use super::features::Features;
 use super::net::{Net, OUT};
 use super::plan::{is_about, plans, Plan};
+use super::taste::WIN_POINTS;
 use crate::*;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
@@ -62,10 +63,6 @@ impl Settings {
         Ok(())
     }
 }
-
-/// What a certain win is worth in points, when playing for the win. In a close
-/// game one point more or less then matters about as much as it does otherwise.
-const WIN_POINTS: f32 = 40.0;
 
 /// Per thread; limits memory to roughly 100 MB for each.
 const MAX_NODES: usize = 10_000;

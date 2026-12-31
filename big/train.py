@@ -55,7 +55,8 @@ class Pool:
     because positions of one game are much alike."""
 
     def __init__(self, layout, folder, prefix, size, held=60_000, kind="pos", stock=(), parts=2):
-        self.layout, self.folder, self.prefix, self.size, self.kind = layout, folder, prefix, size, kind
+        self.layout, self.prefix, self.size, self.kind = layout, prefix, size, kind
+        self.folders = folder if isinstance(folder, list) else [folder]
         self.record = {"look": layout.decision, "les": layout.lesson}.get(kind, layout.record)
         self.data = torch.empty(size, self.record, dtype=torch.uint8, device="cuda")
         self.fill = self.at = self.total = 0
@@ -90,7 +91,7 @@ class Pool:
                 self.first = 0  # all of it was read, and it is less than fits
 
     def files(self):
-        return sorted(self.folder.glob(f"{self.prefix}*.{self.kind}"), key=lambda f: f.stat().st_mtime)
+        return sorted((f for d in self.folders for f in d.glob(f"{self.prefix}*.{self.kind}")), key=lambda f: f.stat().st_mtime)
 
     def look(self):
         """Reads new files; runs on a thread of its own."""
