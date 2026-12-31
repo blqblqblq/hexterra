@@ -46,15 +46,16 @@ fn auctions_even_out() {
     assert_eq!(auction_points([80.0, 130.0, 80.0, 80.0]), [40, 0, 40, 40]);
 }
 
-/// Practice games have more very low starts, but not many.
+/// Practice games have more very low starts, but not many, and those are as fair.
 #[test]
 fn some_start_very_low() {
     let mut rng = Rng::new(2);
     let (mut five, mut ten, n) = (0, 0, 20_000);
     for _ in 0..n {
         let p = practice_points([120.0, 130.0, 110.0, 115.0], &mut rng);
-        assert!(p.contains(&40) && p.iter().all(|x| (0..=40).contains(x)));
-        assert!(p.iter().filter(|&&x| x <= 10).count() < 2);
+        assert!(p.iter().all(|x| (0..=40).contains(x)));
+        // As far apart as they should be, but for the two mistakes.
+        assert!((p[2] - p[1] - 20).abs() <= 8 && (p[3] - p[0] - 5).abs() <= 8, "{p:?}");
         five += p.iter().any(|&x| x <= 5) as usize;
         ten += p.iter().any(|&x| x <= 10) as usize;
     }

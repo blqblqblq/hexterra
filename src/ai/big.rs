@@ -569,9 +569,10 @@ pub fn auction_points(ends: [f32; 4]) -> [i16; 4] {
 /// practice games, in points.
 const MISJUDGED: usize = 4;
 
-/// The same for a practice game. In one of ten whoever has the fewest points gets
-/// even fewer, mostly 5 at most: then power can't be paid for, which has to be
-/// learned and happens by itself in only some 2% of the games.
+/// The same for a practice game. In one of ten everyone gets as many fewer as it
+/// takes for the lowest to have mostly 5 at most: then power can't be paid for,
+/// which has to be learned and happens by itself in only some 2% of the games.
+/// The differences stay, so it is as fair as before.
 pub fn practice_points(mut ends: [f32; 4], rng: &mut Rng) -> [i16; 4] {
     for x in &mut ends {
         *x += rng.below(2 * MISJUDGED + 1) as f32 - MISJUDGED as f32;
@@ -579,8 +580,8 @@ pub fn practice_points(mut ends: [f32; 4], rng: &mut Rng) -> [i16; 4] {
     let mut points = auction_points(ends);
     if rng.below(10) == 0 {
         let few = if rng.below(4) < 3 { rng.below(6) } else { 6 + rng.below(5) };
-        let last = points.iter_mut().min().unwrap();
-        *last = (*last).min(few as i16);
+        let drop = (points.iter().min().unwrap() - few as i16).max(0);
+        points = points.map(|x| x - drop);
     }
     points
 }

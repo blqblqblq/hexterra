@@ -211,8 +211,8 @@ The three kinds of extra tiles have one input: all in play or none.
   the towns it has. The one look has its goal from the training.
 - `--starts X`: that share of the games begins with the points that an auction gives. Network 0
   says what every seat will end with; `auction_points` lets the worst begin with 40 and the
-  others with as many fewer as they are better, in practice games up to 4 points off at random, and in one of ten the lowest gets
-  0 to 5 points, sometimes 6 to 10 (`practice_points`).
+  others with as many fewer as they are better, in practice games up to 4 points off at random, and in one of ten everyone gets
+  as many fewer as it takes for the lowest to have 0 to 5, sometimes 6 to 10 (`practice_points`).
   In `party.py --auction` all networks at the table judge that together.
 
 ### Games of people (30 Dec)
