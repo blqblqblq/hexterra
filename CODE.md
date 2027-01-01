@@ -41,7 +41,7 @@ Written 29 Dec 2026 from the code and the logs.
 | `big/humans.py` | the monthly files of terra.snellman.net in a short form, without names |
 | `big/party.py` | up to four different networks at a table, each with its own goal: `A.pt B.pt,look=4,strong=10`; `--auction`, `--factions`, `--strongholds` (how often who builds it in round 1) |
 | `big/match.py`, `serve.py`, `label.py` | a match; answers for boards and `ai` (`CARD=0.2` in the environment: at most that share of the card); positions for copying into a `.net` |
-| `examples/` | `jumps` (surprises), `climb` (whether what a network expects rises during a game, on instinct or reading ahead), `disagree` (plays out a person's move and the network's favourite from saved games, to see who was right; with `ONLY="text"` only moves with that text; also games with an auction or copied from elsewhere. It judges the moves of the seat in `human`: change that number in a copy of the file for another player), `spades` (what it costs to be forced to upgrade digging: the same games with and without), `pace` (lines per second), `persistent`, `digging`, `bench`, `boards` (a page of random boards) |
+| `examples/` | `jumps` (surprises), `climb` (whether what a network expects rises during a game, on instinct or reading ahead), `disagree` (plays out a person's move and the network's favourite from saved games, to see who was right; with `ONLY="text"` only moves with that text; also games with an auction or copied from elsewhere. It judges the moves of the seat in `human`: change that number in a copy of the file for another player; `TRACE=1` also shows what the network expects after each of the next decisions), `blind` (what a network judges wrongly: plays out its favourite and another option in many positions, and prints per decision in what the two differ; `ONLY=bridge`, `landtown`, `town` or `grow`), `foresight` (how much its own expected lead rises with its own move, by kind of move: what it did not see coming), `spades` (what it costs to be forced to upgrade digging: the same games with and without), `pace` (lines per second), `persistent`, `digging`, `bench`, `boards` (a page of random boards) |
 
 ## The engine
 
@@ -213,7 +213,8 @@ The three kinds of extra tiles have one input: all in play or none.
 ### Goals and auction starts (31 Dec)
 - `--taste` of `big solo` (`play.py`, `live.py`) and per network in `party.py`: `town=X`, `area=X`
   (points that the network also learns to expect; the chance of winning stays that of the real game),
-  `strong=T` (an opponent who will end with T more points counts e times as much), `win=0..1`. A
+  `strong=T` (an opponent who will end with T more points counts e times as much), `win=0..1`, `from=R` (`strong` and `win` only count from round R on; only in `party.py`, with
+  `--exe big/big-from.exe`). A
   network that learned with `town` must also play its matches with it, or its judgement forgets
   the towns it has. The one look has its goal from the training.
 - `--starts X`: that share of the games begins with the points that an auction gives. Network 0
@@ -259,6 +260,7 @@ have the old format (679, 724, 1209), the others the new one (710, 755, 1240).
 | `big-maps.exe` | `boards`, `--wide`, `--boards`, `--random` | small-maps, `anymap.py` |
 | `big-human.exe` | `solo --human` | `run-small-maps-people.sh` |
 | `big-styles.exe` | `party`, `--taste`, `--starts` | everything from 31 Dec on |
+| `big-from.exe` | the goal `from=R`, later than `big-lessons.exe` | `party.py` with `from` |
 | `big-lessons.exe` | `solo --lessons`; the first with the new rule for the second spade and the better payments | small3 |
 
 Use `--exe big/big-maps.exe` for matches (`--map NAME`, `--boards FILE`); it works for all networks, old ones too. Give a new copy its own name instead of

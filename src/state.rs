@@ -793,6 +793,15 @@ impl State {
         self.pending().map_or(self.cur, |p| p.player()) as usize
     }
 
+    /// This position as if it were a player's turn now, to see what is ready for
+    /// them. None while someone has to choose something, or if they have passed.
+    pub fn turn_of(&self, seat: usize) -> Option<State> {
+        if self.phase != Phase::Actions || self.pending().is_some() || self.seats[seat].passed {
+            return None;
+        }
+        Some(State { cur: seat as u8, actions_left: 1, turn_done: false, landed: false, ..*self })
+    }
+
     // ---------------------------------------------------------------- helpers
 
     #[inline(always)]

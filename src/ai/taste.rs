@@ -2,6 +2,7 @@
 //! others, but opponents that play for something else teach other things.
 
 use super::bot::won;
+use crate::data::ROUNDS;
 use crate::*;
 
 /// What a certain win is worth in points, when playing for the win. In a close
@@ -20,6 +21,10 @@ pub struct Taste {
     pub strong: f32,
     /// How much the chance of winning counts, against the points.
     pub win: f32,
+    /// The first round in which `strong` and `win` count, see `at`; before that the usual
+    /// lead. Only `party.rs` looks at it.
+    /// Early on nobody knows yet who will be the strongest (the user's idea).
+    pub from: u8,
 }
 
 impl Taste {
@@ -36,10 +41,19 @@ impl Taste {
                 "area" => out.area = value,
                 "strong" => out.strong = value,
                 "win" if value <= 1.0 => out.win = value,
+                "from" if value.fract() == 0.0 && value <= ROUNDS as f32 => out.from = value as u8,
                 _ => return Err(bad()),
             }
         }
         Ok(out)
+    }
+
+    /// What counts for a decision in this round.
+    pub fn at(&self, round: u8) -> Taste {
+        match round >= self.from {
+            true => *self,
+            false => Taste { strong: 0.0, win: 0.0, ..*self },
+        }
     }
 
     /// Points so far, as this taste counts them. The area only counts at the

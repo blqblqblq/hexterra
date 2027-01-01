@@ -179,6 +179,7 @@ pub fn party(o: &Party, ask: &mut impl Write, answer: &mut impl Read) -> io::Res
             let mut said = said.chunks(super::big::ANSWER);
             for t in mine {
                 let seat = t.state.to_move();
+                let taste = guest.taste.at(t.state.round);
                 let mut best = (f32::NEG_INFINITY, t.plans[0].after);
                 if t.plans.len() > 1 {
                     for p in &t.plans {
@@ -188,7 +189,7 @@ pub fn party(o: &Party, ask: &mut impl Write, answer: &mut impl Read) -> io::Res
                             (0..4).for_each(|q| further[(seat + q) % 4] = x[q]);
                             win = x[4];
                         }
-                        let worth = guest.taste.worth(&p.after, seat, further, win);
+                        let worth = taste.worth(&p.after, seat, further, win);
                         if worth > best.0 {
                             best = (worth, p.after);
                         }

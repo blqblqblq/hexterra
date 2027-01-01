@@ -12,6 +12,7 @@
 //! thinks of that difference, the person's move and the favourite. More judges
 //! are only asked about the same moments, so that networks can be compared.
 //! With `ONLY="advance digging"` in the environment only moves with that text count.
+//! With `TRACE=1` also what the player expects after each of its next decisions.
 
 use hexterra::ai::arena::random_factions;
 use hexterra::ai::big::Big;
@@ -26,6 +27,8 @@ const TABLES: usize = 3000;
 const THREADS: usize = 4;
 /// Points of lead that a choice may easily give away in the played games.
 const CHANCE: f32 = 0.3;
+/// Own decisions that `TRACE` follows.
+const TRACED: usize = 9;
 
 /// A decision of the person: the position before, the one after, and the moves.
 struct Decision {
@@ -150,7 +153,17 @@ fn leads(net: &Big, seat: usize, positions: &[State]) -> Vec<f32> {
     positions.iter().zip(&said).map(lead).collect()
 }
 
+/// One game that was played on: the positions right after the player's own
+/// decisions with what was done, and the end.
+#[derive(Clone)]
+struct Played {
+    seen: Vec<(State, String)>,
+    end: State,
+}
+
 struct Table {
+    seat: usize,
+    seen: Vec<(State, String)>,
     /// Which pair, and which side of it.
     of: (usize, usize),
     state: State,
@@ -178,20 +191,25 @@ impl Table {
             left < 0.0
         });
         let k = k.unwrap_or_else(|| values.iter().position(|&v| v == top).unwrap());
+        if self.state.to_move() == self.seat && self.seen.len() < TRACED {
+            let moves = self.plans[k].moves().iter().map(|m| m.on(self.state.map()).to_string());
+            self.seen.push((self.plans[k].after, moves.collect::<Vec<_>>().join(", ")));
+        }
         self.state = self.plans[k].after;
     }
 }
 
 /// The lead and the share of the win of a seat at the end of many games, from
 /// both positions of every pair, all on one map.
-fn play(net: &Big, pairs: &[(usize, [State; 2])], games: usize) -> Vec<[Vec<[f32; 2]>; 2]> {
+fn play(net: &Big, pairs: &[(usize, [State; 2])], games: usize) -> Vec<[Vec<Played>; 2]> {
     let mut results = vec![[vec![], vec![]]; pairs.len()];
     let jobs = pairs.len() * 2 * games;
     let deal = |job: usize| {
         let (pair, side) = (job / 2 % pairs.len(), job % 2);
         let mut rng = Rng::new(777 + job as u64);
         rng.next_u64();
-        Table { of: (pair, side), state: pairs[pair].1[side], rng, plans: vec![] }
+        let (seat, state) = (pairs[pair].0, pairs[pair].1[side]);
+        Table { of: (pair, side), seat, seen: vec![], state, rng, plans: vec![] }
     };
     let (mut next, mut tables) = (0, vec![]);
     let started = std::time::Instant::now();
@@ -210,10 +228,10 @@ fn play(net: &Big, pairs: &[(usize, [State; 2])], games: usize) -> Vec<[Vec<[f32
                 scope.spawn(|| part.iter_mut().for_each(Table::advance));
             }
         });
-        tables.retain(|t| {
+        tables.retain_mut(|t| {
             if t.state.is_over() {
-                let seat = pairs[t.of.0].0;
-                results[t.of.0][t.of.1].push([margin(&t.state, seat), won(&t.state, seat)]);
+                let seen = std::mem::take(&mut t.seen);
+                results[t.of.0][t.of.1].push(Played { seen, end: t.state });
             }
             !t.state.is_over()
         });
@@ -232,6 +250,60 @@ fn play(net: &Big, pairs: &[(usize, [State; 2])], games: usize) -> Vec<[Vec<[f32
             eprintln!("  {done} of {jobs} games after {s} s; {n} choices, {options} options, {waited:.0} s of waiting");
         }
     }
+}
+
+/// What a network expects after each of the player's own decisions, averaged over
+/// the games, and how those ended. Where that climbs, it sees something it missed.
+fn trace(net: &Big, seat: usize, start: &State, games: &[Played]) {
+    let mean = |x: &[f32]| x.iter().sum::<f32>() / x.len() as f32;
+    let ends = |all: &[State]| -> Vec<[f32; 4]> {
+        let asks: Vec<_> = all.iter().map(|s| (s, seat)).collect();
+        let said: Vec<[f32; 4]> = asks.chunks(512).flat_map(|a| net.further(a)).collect();
+        let total = |(s, x): (&State, &[f32; 4])| {
+            std::array::from_fn(|k| s.players()[(seat + k) % 4].vp as f32 + x[(seat + k) % 4])
+        };
+        all.iter().zip(&said).map(total).collect()
+    };
+    let show = |what: &str, all: &[[f32; 4]]| {
+        let m: [f32; 4] =
+            std::array::from_fn(|k| mean(&all.iter().map(|x| x[k]).collect::<Vec<_>>()));
+        let lead = m[0] - (m[1] + m[2] + m[3]) / 3.0;
+        println!(
+            "    lead {lead:+6.1}  own {:5.1}  others {:5.1} {:5.1} {:5.1}  {what}",
+            m[0], m[1], m[2], m[3]
+        );
+    };
+    show("at once", &ends(&[*start]));
+    for k in 0..TRACED {
+        let here: Vec<_> = games.iter().filter_map(|g| g.seen.get(k)).collect();
+        if here.len() * 2 < games.len() {
+            break;
+        }
+        let mut count = std::collections::HashMap::new();
+        here.iter().for_each(|x| *count.entry(x.1.as_str()).or_insert(0) += 1);
+        let mut count: Vec<_> = count.into_iter().collect();
+        count.sort_by_key(|c| std::cmp::Reverse(c.1));
+        let most: Vec<_> =
+            count.iter().take(3).map(|(t, n)| format!("{}% {t}", n * 100 / here.len())).collect();
+        show(
+            &format!("r{} {}", here[0].0.round, most.join(" | ")),
+            &ends(&here.iter().map(|x| x.0).collect::<Vec<_>>()),
+        );
+    }
+    let end: Vec<[f32; 4]> = games
+        .iter()
+        .map(|g| std::array::from_fn(|k| g.end.players()[(seat + k) % 4].vp as f32))
+        .collect();
+    show("really", &end);
+    let part =
+        |f: &dyn Fn(&State) -> f32| mean(&games.iter().map(|g| f(&g.end)).collect::<Vec<_>>());
+    println!(
+        "    at the end: towns {:.2}, area {:.1}, points for area {:.1}, for cults {:.1}",
+        part(&|s| s.players()[seat].towns as f32),
+        part(&|s| s.players()[seat].network_size() as f32),
+        part(&|s| s.final_scores()[seat].network as f32),
+        part(&|s| s.final_scores()[seat].cults.iter().sum::<i16>() as f32),
+    );
 }
 
 fn mean(x: &[[f32; 2]], k: usize) -> (f64, f64) {
@@ -278,7 +350,11 @@ fn main() {
         let here: Vec<_> = found.iter().filter(|f| f.0.before.map_number() == map).collect();
         let pairs: Vec<_> = here.iter().map(|f| (f.0.before.to_move(), [f.0.after, f.1])).collect();
         for (f, r) in here.iter().zip(play(&player, &pairs, games)) {
-            let [mine, other] = [0, 1].map(|side| [0, 1].map(|k| mean(&r[side], k)));
+            let seat = f.0.before.to_move();
+            let ended = |side: usize| -> Vec<[f32; 2]> {
+                r[side].iter().map(|g| [margin(&g.end, seat), won(&g.end, seat)]).collect()
+            };
+            let [mine, other] = [0, 1].map(|side| [0, 1].map(|k| mean(&ended(side), k)));
             let judged: Vec<String> = f.3.iter().map(|g| format!("{g:.2}")).collect();
             println!(
                 "{}\t{}\t{:.2}\t{:.2}\t{:.3}\t{}\t{}\t{}",
@@ -291,6 +367,12 @@ fn main() {
                 f.0.played,
                 f.2
             );
+            if std::env::var("TRACE").is_ok() {
+                for (side, start) in [f.0.after, f.1].iter().enumerate() {
+                    println!("  {}", [&f.0.played, &f.2][side]);
+                    trace(&player, seat, start, &r[side]);
+                }
+            }
         }
     }
 }

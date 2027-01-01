@@ -82,7 +82,11 @@ fn goals_differ() {
     // What still comes counts as well.
     let more = Taste::default().worth(&s, 0, [3.0, 0.0, 3.0, 0.0], 0.0);
     assert!((more - (worth("", 0.0) + 2.0)).abs() < 1e-4);
-    for bad in ["win=2", "town", "town=-1", "speed=3", "area=x"] {
+    // Only from a given round on.
+    let late = Taste::parse("strong=10,win=0.5,town=2,from=4").unwrap();
+    assert_eq!((late.at(3).strong, late.at(3).win, late.at(3).town), (0.0, 0.0, 2.0));
+    assert_eq!((late.at(4).strong, late.at(4).win), (10.0, 0.5));
+    for bad in ["from=7", "from=1.5", "win=2", "town", "town=-1", "speed=3", "area=x"] {
         assert!(Taste::parse(bad).is_err(), "{bad}");
     }
 }

@@ -209,6 +209,24 @@
         once. Perhaps it does not see that a bridge prepares this; not looked into yet. Same kind of
         blind spot as the waiting Dwarves and "Towns that are ready but not founded yet".
         All in `nets/results/disagree-swarmlings-1-jan.txt`.
+      - **Why** (1 Jan, no training): the bridge merged two loose buildings into the town that was there (4 buildings,
+        now 6). Normally that costs the second town. But the Swarmlings' landscape gives a town another tile when it is
+        twice as strong as needed, and that was so. small3 judges as if that rule were not there: the same bridge
+        with landscapes off is judged -14.5 and is really -17.0 +-0.7; with landscapes on -13.7 and really +9.1 +-0.8.
+        Once the landscape is there, its expected lead jumps by some 20 points.
+        What may be the cause: no input tells how strong a town is that was already founded (`best_group` only counts
+        loose groups), only how many tiles it has. And it is rare in practice games.
+      - Is it wider than this? 500 random decisions of small3 with another option played out: judged -5.2, really
+        -5.1 on average, so no general bias, but 3 points off per decision beyond luck. Bridges in general
+        (401) are judged right: +0.2 +-0.2. Options after which a town is ready for the next turn
+        (366) are 0.8 +-0.2 points better than it thinks. (`examples/blind.rs`, results in `nets/results/blind`.)
+      - The Alchemists' F12 and F10 are something else, no single jump: after building on E4 the expected lead
+        sinks slowly from +7 to -3 during rounds 1 to 3. At the end the area is 7.7 buildings against 11.0 and brings
+        2.1 points against 9.9. So it seems not to see so early that E4 leaves the buildings apart. One example only.
+      - [ ] Still to do: how often it happens to the Swarmlings (`ONLY=grow` of `blind`), what big6 thinks,
+            and whether the bot finds the bridge when it reads ahead.
+      - [ ] Then perhaps, if the user agrees: inputs for how strong the towns are and what one more building would
+            join, and practice games in which the Swarmlings must do this.
 - [ ] **Networks with very different styles** (the user, 31 Dec; the PC may train until 1 Jan, 11:00,
       without asking).
       As opponents for the group above, and perhaps against landing in a local optimum.
@@ -285,6 +303,9 @@
              where to build a trading house without giving the leader power). Built that day as a box, off at
              first. The matches of 2 were without reading ahead; still to do: one with, `FILE@N` against
              `FILE@N,strong=20`, judged by wins.
+         [ ] Only from round 4 on, when the scores are more settled (the user, 1 Jan). Built: `from=4` in `party.py` with
+             `--exe big/big-from.exe`. Match to play: the usual goal, `strong=20`, `strong=20,from=4` and
+             `strong=10,from=4`, all with their own 4 and auction starts; then with reading ahead if it looks good.
 - [ ] **Who is right where the user and the network disagree** (the user, 30 Dec). Copying
       the user's games would be learned by heart (664 decisions). Instead `examples/disagree.rs`
       plays both moves out, 300 games each, and the results decide.
