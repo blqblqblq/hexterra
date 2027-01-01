@@ -164,6 +164,33 @@
       `party.py --auction`, next to some with 20 each. It matters
       most for networks that play to win: with 20 each a weak faction has hardly a chance, so
       they learned who wins from unfair games.
+- [ ] **Practice games with forced spade upgrades** (the user, 1 Jan; not built yet, no training agreed).
+      The user's Swarmlings (`games/2027-01-01-swarmlings.json`) upgraded digging in rounds 3 and 4. It is
+      rarely strong, but the networks see it so seldom early on that they may not know when it is.
+      Rules, from the user:
+      - One or two upgrades in a game, by one player. Before round 5 very rarely, except for Halflings and
+        Alchemists, or for others when round 4 pays for spades. Never in the first rounds: that ruins the game.
+      - Only once the player can afford it (5 coins, 2 workers, 1 priest; Halflings 1 coin). Until then
+        the player counts coins as worth extra, so that it chooses coin income and saves up. Only the
+        choices, as with areas in big2: what it learns stays the real points.
+      - My addition: learn only from what comes after the upgrade, as `Opening` does, and from a judge that
+        knows it. Copying big6 teaches no more than big6 knows, so first see what comes out of the
+        test of a better judge (`big/deeper.py`).
+      What is known (1 Jan, positions of small3-real, 283 files, judged by big6):
+      - Of the players other than Halflings, Alchemists and Dwarves 1% have an upgrade in round 3, 3% in
+        round 4, 6% in round 5 and 18% in round 6.
+      - There big6 is not too gloomy: after one upgrade the real lead came out 0.2 to 0.5 points
+        lower than it expected in rounds 3 to 5, after two upgrades 0.3 to 0.5 higher in rounds 4 and 5. But these are
+        upgrades that the network itself liked.
+      - The user's two upgrades played out against the favourite of small3, in points of lead
+        (small3 400 games a move, big6 300): round 3 -7.4 +-0.5 and -8.7 +-0.7, small3 thought -8.0: fair.
+        Round 4 +7.0 +-0.5 and -0.4 +-0.6, small3 thought -1.3: depends on who plays on, so unclear.
+      - The bridge A3-C3 in round 5 was the real surprise: small3 thought it 13.5 points worse than building on A2,
+        played out it was +9.3 +-0.5 better by small3 and +11.8 +-0.5 by big6.
+        After it the user placed the Swarmlings' landscape on A2, which brought an 11-point town tile at
+        once. Perhaps it does not see that a bridge prepares this; not looked into yet. Same kind of
+        blind spot as the waiting Dwarves and "Towns that are ready but not founded yet".
+        All in `nets/results/disagree-swarmlings-1-jan.txt`.
 - [ ] **Networks with very different styles** (the user, 31 Dec; the PC may train until 1 Jan, 11:00,
       without asking).
       As opponents for the group above, and perhaps against landing in a local optimum.

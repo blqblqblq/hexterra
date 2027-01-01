@@ -11,6 +11,7 @@
 //! standard error of that, the same as a share of wins, then what every judge
 //! thinks of that difference, the person's move and the favourite. More judges
 //! are only asked about the same moments, so that networks can be compared.
+//! With `ONLY="advance digging"` in the environment only moves with that text count.
 
 use hexterra::ai::arena::random_factions;
 use hexterra::ai::big::Big;
@@ -209,6 +210,7 @@ fn main() {
     let (games, min): (usize, f32) = (a[1].parse().unwrap(), a[2].parse().unwrap());
     let judges: Vec<Big> = a[4].split(',').map(|n| Big::start(n, None).unwrap()).collect();
     let player = Big::start(&a[3], None).unwrap();
+    let only = std::env::var("ONLY").unwrap_or_default();
     let mut found: Vec<(Decision, State, String, Vec<f32>)> = vec![];
     for (file, name) in a[5..].iter().enumerate() {
         let (human, steps) = saved(&std::fs::read_to_string(name).unwrap()).expect("a saved game");
@@ -223,7 +225,7 @@ fn main() {
             let both = [d.after, after[best]];
             let gain: Vec<f32> =
                 judges.iter().map(|j| leads(j, human, &both)).map(|v| v[0] - v[1]).collect();
-            if gain[0] < -min && both[0] != both[1] {
+            if gain[0] < -min && both[0] != both[1] && d.played.contains(&only) {
                 let moves = list[best].moves().iter().map(|m| m.on(d.before.map()).to_string());
                 let moves = moves.collect::<Vec<_>>().join(", ");
                 found.push((d, after[best], moves, gain));
