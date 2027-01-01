@@ -40,6 +40,7 @@ board [options]        play in the browser against three bots
                        chooses a faction. Also in the list for a new game
   --port N             default 7878";
 
+#[derive(Clone)]
 struct Entry {
     seat: usize,
     round: u8,
@@ -71,6 +72,7 @@ impl Change {
 }
 
 /// One decision with its results, or what the game does between rounds.
+#[derive(Clone)]
 struct Step {
     /// None for the game itself.
     seat: Option<usize>,
@@ -87,6 +89,7 @@ struct Step {
 }
 
 /// The network's opinion of a decision the person took.
+#[derive(Clone)]
 struct Judged {
     /// Points of lead its own favourite would have been worth more.
     loss: f32,
@@ -94,6 +97,7 @@ struct Judged {
 }
 
 /// To go back to when the person takes a move back.
+#[derive(Clone)]
 struct Saved {
     state: State,
     log: usize,
@@ -126,6 +130,19 @@ struct Setup {
     loose: bool,
 }
 
+/// A turn of the person to go back to, with the whole game up to there.
+#[derive(Clone)]
+struct Bookmark {
+    id: u64,
+    name: String,
+    /// Made when going back to another one, so that nothing is lost. Only the
+    /// last of those is kept.
+    left: bool,
+    /// Without bookmarks of its own.
+    game: Game,
+}
+
+#[derive(Clone)]
 struct Game {
     setup: Setup,
     /// During an auction nothing happens in it, except that factions are picked;
@@ -154,6 +171,8 @@ struct Game {
     /// The bots share what they read, keep it, and read on while the person
     /// thinks.
     persistent: bool,
+    /// These also stay when a new game begins.
+    bookmarks: Vec<Bookmark>,
 }
 
 /// Advice for the person, worked out in the background.
@@ -328,7 +347,58 @@ impl Game {
             paused: false,
             go: false,
             persistent: false,
+            bookmarks: vec![],
         }
+    }
+    /// Keeps the game as it is now, to go back to.
+    fn bookmark(&mut self, left: bool) {
+        let (round, me) = (self.state.round, self.human);
+        let mine = |e: &&Entry| e.seat == me && e.round == round && e.text == "end turn";
+        let mut name = match round {
+            _ if self.state.is_over() => "End of the game".into(),
+            _ if self.in_auction() => "Auction".into(),
+            0 => "Setup".into(),
+            _ => format!("Round {round}, turn {}", self.log.iter().filter(mine).count() + 1),
+        };
+        if left {
+            self.bookmarks.retain(|b| !b.left);
+            name = format!("Where you left: {}", name.to_lowercase());
+        }
+        let same = |name: &str| self.bookmarks.iter().any(|b| b.name == name);
+        if let Some(n) = (2..).find(|n| !same(&format!("{name} ({n})"))).filter(|_| same(&name)) {
+            name = format!("{name} ({n})");
+        }
+        let id = self.bookmarks.iter().map(|b| b.id + 1).max().unwrap_or(0);
+        let bookmarks = std::mem::take(&mut self.bookmarks);
+        let game = self.clone();
+        self.bookmarks = bookmarks;
+        self.bookmarks.push(Bookmark { id, name, left, game });
+    }
+    /// Whether this is the moment of a bookmark.
+    fn is_at(&self, b: &Bookmark) -> bool {
+        b.game.setup.seed == self.setup.seed
+            && b.game.state == self.state
+            && b.game.log.len() == self.log.len()
+            && b.game.auction == self.auction
+    }
+    /// Goes back to a bookmark, which stays. What was played since is kept as
+    /// a bookmark as well.
+    fn go_to(&mut self, id: u64) -> bool {
+        let Some(b) = self.bookmarks.iter().find(|b| b.id == id) else { return false };
+        let game = b.game.clone();
+        let begun = !self.log.is_empty() || !self.history.is_empty();
+        if begun && !self.bookmarks.iter().any(|b| self.is_at(b)) {
+            self.bookmark(true);
+        }
+        *self = Game {
+            version: self.version + 1,
+            paused: self.paused,
+            persistent: self.persistent,
+            go: false,
+            bookmarks: std::mem::take(&mut self.bookmarks),
+            ..game
+        };
+        true
     }
     /// Whether the auction is still going on, and the game has to wait.
     fn in_auction(&self) -> bool {
@@ -986,7 +1056,7 @@ fn answer(stream: TcpStream, shared: &Arc<Shared>, port: u16) -> std::io::Result
             (
                 "POST",
                 "/move" | "/bid" | "/undo" | "/new" | "/restart" | "/pause" | "/next"
-                | "/persistent",
+                | "/persistent" | "/bookmark" | "/back" | "/forget",
             ) => {
                 let mut game = shared.game.lock().unwrap();
                 let before = game.version;
@@ -1022,6 +1092,20 @@ fn answer(stream: TcpStream, shared: &Arc<Shared>, port: u16) -> std::io::Result
                         if let Some(old) = game.history.pop() {
                             game.restore(old);
                         }
+                    }
+                    "/bookmark" => {
+                        let mine = game.mover() == Some(game.human);
+                        if number("v") == Some(game.version) && mine {
+                            game.bookmark(false);
+                        }
+                    }
+                    "/back" => {
+                        if let Some(id) = number("id") {
+                            game.go_to(id);
+                        }
+                    }
+                    "/forget" => {
+                        game.bookmarks.retain(|b| Some(b.id) != number("id"));
                     }
                     "/pause" => {
                         game.paused = number("on") == Some(1);
@@ -1060,9 +1144,10 @@ fn answer(stream: TcpStream, shared: &Arc<Shared>, port: u16) -> std::io::Result
                         };
                         let (version, paused) = (game.version + 1, game.paused);
                         let persistent = game.persistent;
-                        let net = game.net.take();
+                        let (net, bookmarks) =
+                            (game.net.take(), std::mem::take(&mut game.bookmarks));
                         let new = Game::new(setup, net);
-                        *game = Game { version, paused, persistent, ..new };
+                        *game = Game { version, paused, persistent, bookmarks, ..new };
                     }
                 }
                 if game.version != before {
@@ -1434,6 +1519,13 @@ fn describe(g: &Game) -> String {
             t.round, t.from, t.to
         )
     });
+    // At the end, because `Game::open` looks for the first of every name.
+    let bookmarks = list(&g.bookmarks, |b| {
+        let other = b.game.setup.seed != g.setup.seed;
+        let of = if other { format!(" (setup {})", b.game.setup.seed) } else { String::new() };
+        let name = text(&format!("{}{of}", b.name));
+        format!("{{\"id\":{},\"name\":{name},\"here\":{}}}", b.id, g.is_at(b))
+    });
     let log = list(&g.log, |e| format!("[{},{},{}]", e.seat, e.round, text(&e.text)));
     format!(
         "{{\"version\":{},\"seed\":{},\"human\":{},\"mover\":{},\"over\":{},\"round\":{},\
@@ -1442,7 +1534,7 @@ fn describe(g: &Game) -> String {
          \"map\":\"{}\",\"top\":{},\"maps\":{},\
          \"scoring\":{},\"cards\":{},\"coins\":{:?},\"favorsLeft\":{:?},\"townsLeft\":{:?},\
          \"powerUsed\":{},\"spaces\":{:?},\"auction\":{},\"chosen\":{},\
-         \"cardNames\":{},\"favorNames\":{},\"townNames\":{},\"powerNames\":{},\"powerCost\":{:?}}}",
+         \"cardNames\":{},\"favorNames\":{},\"townNames\":{},\"powerNames\":{},\"powerCost\":{:?},\"bookmarks\":{}}}",
         g.version,
         g.setup.seed,
         g.human,
@@ -1486,6 +1578,7 @@ fn describe(g: &Game) -> String {
         names(&TOWN_NAMES),
         names(&ACT_NAMES),
         ACT_COST,
+        bookmarks,
     )
 }
 
@@ -1557,6 +1650,41 @@ mod tests {
                 assert!(g.in_auction() && g.human == 2 && g.log.is_empty() && bids <= 2);
                 assert!(g.state.players().iter().all(|p| p.vp == 20));
             }
+        }
+    }
+
+    #[test]
+    fn bookmarks_bring_a_turn_back() {
+        for how in [None, Some(Dealt::Picked)] {
+            let mut rng = Rng::new(7);
+            let mut g = Game::new(setup(31, how), None);
+            let without = |g: &Game| told(g).split("\"bookmarks\"").next().unwrap().to_string();
+            while g.state.round < 2 || g.mover() != Some(g.human) {
+                step(&mut g, &mut rng);
+            }
+            let (before, version) = (without(&g), g.version);
+            g.bookmark(false);
+            assert!(g.version == version && without(&g) == before && g.is_at(&g.bookmarks[0]));
+            for _ in 0..40 {
+                step(&mut g, &mut rng);
+            }
+            // To the bookmark, to where it was left, and to the bookmark again.
+            let (after, version) = (without(&g), g.version);
+            assert!(after != before && g.go_to(0) && g.version > version);
+            assert!(without(&g) == before && g.bookmarks.len() == 2);
+            let left = g.bookmarks.iter().find(|b| b.left).unwrap().id;
+            assert!(g.go_to(left) && without(&g) == after && g.bookmarks.len() == 2);
+            assert!(g.go_to(0) && without(&g) == before && g.bookmarks.len() == 2);
+            // Moves can still be taken back, and another game keeps the bookmarks.
+            let old = g.history.pop().unwrap();
+            g.restore(old);
+            assert!(without(&g) != before);
+            let marks = std::mem::take(&mut g.bookmarks);
+            g = Game { version: g.version + 1, bookmarks: marks, ..Game::new(setup(5, how), None) };
+            assert!(describe(&g).contains("(setup 31)") && !g.go_to(99));
+            assert!(
+                g.go_to(0) && without(&g) == before && Game::open(&describe(&g), None).is_some()
+            );
         }
     }
 }

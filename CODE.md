@@ -278,11 +278,16 @@ positions; Python writes back the answers.
 
 `board.rs` serves `board.html` (built into the program: rebuild after a change) on
 port 7878. `GET /state` is everything as JSON and also the format of saved games;
-`POST /move /bid /undo /new /restart /pause /next /persistent /hint /ask`. One thread,
+`POST /move /bid /undo /bookmark /back /forget /new /restart /pause /next /persistent /hint /ask`. One thread,
 `play_bots`, plays the bots. `Game::open` replays a saved game from its log text, so
 changing how moves are written breaks old games. `Setup` is what a new game begins with. "Extra tiles" and "landscapes" are
 two separate boxes for a new game, both on by default (the user, 29 Dec); only here,
 not in training and matches.
+
+**Bookmarks** (1 Jan 2027): `Game::bookmarks` holds whole copies of the game, only in memory: they
+stay with a new game and are gone when the program stops. `go_to` first keeps the place that is left
+as a bookmark, the last of those only. To put a new build in place of a running board: rename its
+`board.exe`, build, save `/state`, and start with `--game`; that loses the bookmarks.
 
 **Auction** (1 Jan 2027; on by default here only, `--auction pick|random|pair|none`): while
 `Game::in_auction`, `state` is the coming game with everyone at 20 points and nothing played, its
@@ -306,4 +311,4 @@ also with extra tiles and landscapes), `replay` (two real games from Snellman's 
 `styles` (goals, auction starts, several networks at a table), `human` (one real game rebuilt), `ai` (plans, `.net` networks, search), `big` (inputs, practice games, matches,
 `Memory`; without a graphics card), `wide` (all maps and random boards), `board` (maps, masks and random boards),
 `auction` (bids, bots that bid, starting with 0 points). In the board program itself (`--bin board`):
-saved games with and without an auction open again, and undo through the bids.
+saved games with and without an auction open again, undo through the bids, and bookmarks.

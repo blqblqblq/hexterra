@@ -91,6 +91,10 @@ faction now. Whoever is outbid bids again, until everyone has a faction. The bot
 bid what their network thinks each faction is worth in this setup; "Show evaluation"
 shows you that too.
 
+"Bookmark this turn" keeps the moment you are at. Later you put the board back to it with one
+click, as often as you like, to try something else; the place you left is kept too. Bookmarks
+last until you stop the program.
+
 Tick "Bots step by step" to make the bots wait before each of their turns until
 you press "Next move" (or N). "Restart this game" starts over with the same
 setup and seat.

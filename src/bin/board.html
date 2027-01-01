@@ -11,6 +11,9 @@ body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.4 "Segoe UI
 header { display:flex; flex-wrap:wrap; gap:8px 14px; align-items:center; padding:8px 14px; border-bottom:1px solid var(--line); }
 header b { font-size:16px; letter-spacing:.04em; }
 header span { color:var(--dim); }
+#marks { flex-basis:100%; display:flex; flex-wrap:wrap; gap:6px 10px; align-items:center; }
+#marks[hidden] { display:none; }
+#marks .here { border-color:var(--go); }
 main { display:grid; grid-template-columns:minmax(0,1.6fr) minmax(340px,1fr); gap:12px; padding:12px; align-items:start; }
 @media (max-width:1000px) { main { grid-template-columns:minmax(0,1fr); } }
 section { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:10px 12px; margin-bottom:12px; }
@@ -181,7 +184,8 @@ select, input { font:inherit; background:#2a333d; color:var(--ink); border:1px s
   <label title="What the network of the bots thinks of the game and of your moves"><input type="checkbox" id="eval"> Show evaluation</label>
   <label title="The bots wait before every turn until you press Next move"><input type="checkbox" id="pause"> Bots step by step</label>
   <label id="persistentBox" hidden title="The bots share what they read, keep it during the game, and go on reading while you think. Show best move uses it too. Off: each decision starts anew, with only its own thinking time."><input type="checkbox" id="persistent"> Stronger opponents (persistent thinking)</label>
-  <button id="undo">Undo my last move</button><button id="restart" title="The same setup and seat again">Restart this game</button><button id="new">New game</button>
+  <button id="undo">Undo my last move</button><button id="mark" title="Keep this moment, to come back to it as often as you like">Bookmark this turn</button><button id="restart" title="The same setup and seat again">Restart this game</button><button id="new">New game</button>
+  <div id="marks" hidden></div>
 </header>
 <main>
   <div>
@@ -325,6 +329,11 @@ function drawStatus() {
   $("status").textContent = g.over ? "Game over" :
     `${auctioning() ? "Auction" : g.round ? "Round " + g.round + " of 6" : "Setup"} · ${g.mover === g.human ? "your move" : mover() + (g.waits ? " is next" : " is thinking…")} · setup ${g.seed}`;
   $("undo").disabled = !g.undo;
+  $("mark").disabled = g.over || g.mover !== g.human || g.bookmarks.some(b => b.here);
+  $("marks").hidden = !g.bookmarks.length;
+  $("marks").replaceChildren(el("span", {}, "Go back to:"), ...g.bookmarks.map(b => el("span", { className: "pair" },
+    el("button", { className: b.here ? "here" : "", disabled: b.here, title: b.here ? "You are here now" : "Put the board back to this moment; where you are now is kept too", onclick: () => call(`/back?id=${b.id}`).catch(lost) }, b.name),
+    el("button", { className: "why", title: "Remove this bookmark", ariaLabel: "Remove bookmark " + b.name, onclick: () => call(`/forget?id=${b.id}`).catch(lost) }, "×"))));
   $("pause").checked = g.paused;
   $("persistentBox").hidden = g.persistent === null;
   $("persistent").checked = !!g.persistent;
@@ -1061,6 +1070,7 @@ $("eval").onchange = () => {
   if (g) draw();
 };
 $("undo").onclick = () => call("/undo").catch(lost);
+$("mark").onclick = () => call(`/bookmark?v=${g.version}`).catch(lost);
 $("pause").onchange = () => call(`/pause?on=${$("pause").checked ? 1 : 0}`).catch(lost);
 $("persistent").onchange = () => call(`/persistent?on=${$("persistent").checked ? 1 : 0}`).catch(lost);
 document.addEventListener("keydown", e => {
