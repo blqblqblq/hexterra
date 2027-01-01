@@ -204,6 +204,7 @@ The three kinds of extra tiles have one input: all in play or none.
 - The scripts `big/run-*.sh` hold the exact commands and end with the final matches. Small3:
   `run-small3-games.sh`, `run-small3-mixes.sh`, `run-small3-more-games.sh`, `run-small3.sh` (log
   `nets/small3-full.log`); styles: `run-goals.sh` (no training), `run-styles.sh`.
+  A new network against the fixed group of older ones, and the disagreement test: `NEW=nets/NAME/final.pt sh big/run-group.sh` (two hours).
 
 ### Goals and auction starts (31 Dec)
 - `--taste` of `big solo` (`play.py`, `live.py`) and per network in `party.py`: `town=X`, `area=X`

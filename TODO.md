@@ -138,7 +138,7 @@
       and 53.6% +-1.0 on random boards. So it is at least as good as its teacher. What it expects
       still rises as much as before during a game: +14.6 points from round 0, lead off by 10.4.
       The good ones of the four are all kept (`nets/small3-now`, `-later`, `-both`, `-real`; 4.5 MB each).
-- [ ] **A fixed group of opponents for every new network** (the user, 31 Dec): is it better in
+- [x] **A fixed group of opponents for every new network** (the user, 31 Dec): is it better in
       general, or only against the one before it? Matches against each of the four small3 mixes
       that is good, and next to those against networks that learned another way, because the four
       come from the same network and the same games: small-maps, big6 and, in the base game on the
@@ -146,6 +146,12 @@
       new random boards; one table of all against all. Better in general is: ahead of the one before
       it against most of the others too. Start with the four themselves once they are done.
       At one table with `big/party.py`.
+      Done for small3 (1 Jan, `sh big/run-group.sh`, 80 minutes for the matches, `nets/results/small3-group.txt`;
+      for a later one `NEW=nets/small4/final.pt`): better in general. It ends before every other
+      network in all six tables (+-1.1 to 1.6 a pair): the four mixes 51 to 55% on one look and 54 to 59%
+      with its own 4 (4 of the 34 pairs are within the error, such as small3-later 50.6%), small-maps
+      53 to 70%, big6 61 to 65% and 52 to 55%. Base game: big5 63.4% and 53.0%, small2-full 55.1%
+      and 57.7%, big4 68.6% and 65.9%. The closest are big5 and big6 with their own 4.
 - [ ] **Auction starts are the default from 31 Dec on** (the user: that is how the game is generally
       played; every network must be able to play with it). Practice games of new trainings:
       `--starts 0.75`: three quarters begin with the points that an auction gives, by what the
@@ -180,13 +186,31 @@
              25.4% with an auction). So no goal is better without training.
              Judge by wins, not by points. The shortlist is still made for the usual lead, so a small
              gain counts. The goal that does best gets a training, so that the one look learns it too.
-      3. [ ] A town lover and an area lover: imagined extra points per town, or per building in the
+      3. [x] A town lover and an area lover: imagined extra points per town, or per building in the
              largest area (built 31 Dec: `Taste` in `src/ai/taste.rs`, `--taste town=5`). Known from big2: up to 1 point per
              building costs nothing, 2 or more makes it weaker, and the style is gone once the nudge
              fades. So here it stays on, in training and in matches, and the one look learns the choices
-             with it. `sh big/run-styles.sh` trains both, one that plays to win, one for which the
+             with it. `sh big/run-styles.sh` trained both, one that plays to win, one for which the
              strongest opponents count more, and one with the usual goal to compare with. The points it expects include the extra ones, so that it plans for them. Watch that they do not become too weak:
              beating a bad player says little.
+             Done 1 Jan, 66 minutes each from small3 (`nets/style-*.log`, `nets/results/styles.txt`; six at
+             one table with auction starts, 3,600 games per table, each pair +-1.2):
+             - The training itself cost the most: `style-plain`, with the usual goal, ends before small3
+               only 39% and 40% of the time on one look and 27% and 28% with its own 4. Not the
+               goals, so this says nothing bad about them. Probably because small3 learned from
+               big6's judgement and this was an hour on the results of its own games only, with
+               `--remind 0` (not tested apart).
+             - Against `style-plain` (original and random boards, one look, then own 4):
+               towns 50.1, 50.7, 51.3, 50.2%, with 0.25 more towns per game: the style costs nothing.
+               winner 48.8, 47.6, 51.1, 51.0%: even. leader 48.3, 50.6, 48.2, 48.6%: even or a bit less.
+               areas 45.9, 45.5, 47.7, 46.6%: some 4 points weaker, for 2 more buildings in the area.
+             Kept as opponents, but all are too weak to replace small3.
+      4. [ ] The same styles without the loss (my idea, 1 Jan; not decided): let big6 judge with the goal
+             of the style and learn from that with `lessons.py`, as small3 did. It should work at once for winner
+             and leader; for towns and areas big6 does not know the extra points to come.
+      5. [ ] Ideas of 1 Jan, not decided: a milder leader (`strong=20`, which did best without training:
+             28.6% with 20 points each), and matches with 20 points each for the leader, as
+             starts are most uneven there.
 - [ ] **Who is right where the user and the network disagree** (the user, 30 Dec). Copying
       the user's games would be learned by heart (664 decisions). Instead `examples/disagree.rs`
       plays both moves out, 300 games each, and the results decide.
@@ -206,8 +230,20 @@
              -0.14 +-0.24 for the user's move. Where small-maps did (193): 65, 55 and +0.25
              +-0.25. So perhaps a bit better than small-maps, but still no better than the
              user on one look. In the Dwarves game big6 too wants the town at once.
-      3. [ ] The same with small3: is it right about these moments more often than small-maps?
+      3. [x] The same with small3: is it right about these moments more often than small-maps?
              Judge by the same played games for both, or the player decides the answer.
+             Done 1 Jan (`sh big/run-group.sh`, the four files `nets/results/disagree-small3-*`; 300 games a
+             move, small-maps and small3 each played all of them out once). A little better than
+             small-maps, still even with the user:
+             - It wants another move in 178 places, small-maps in 193. In small3's the user's move
+               brings -0.32 +-0.24 points of lead (small-maps plays it out) or +0.03 +-0.22 (small3
+               does); in small-maps' +0.25 +-0.25 and +0.59 +-0.24.
+             - Its guess of the difference is off by 3.9 to 4.4 points, small-maps' by 4.0 to 5.1, big6's by 3.9
+               to 4.6. But it still overrates its favourite: 2.8 points better, it thinks, while the
+               games say about 0.
+             - The wait with the town (below): it too wants the town at once, by 2.8 points
+               (small-maps 4.0, big6 3.4). Only waiting, without the rest of the user's plan, is played out
+               even: -0.7 +-0.6. So the blind spot is still there: it does not see the plan.
       4. [ ] Then perhaps let the moments where the user was right be practised from.
       A blind spot to test big6 and small3 on (the user, 30 Dec): waiting with a town.
       `games/2026-12-30-dwarves-temple.json`, round 4, at the priest to fire. small-maps founds

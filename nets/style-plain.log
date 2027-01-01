@@ -1,0 +1,21 @@
+2027-01-01 01:29 1.12 million weights
+minutes  learned  new positions, games | error while learning: points, choice | time spent playing | part of the final lead it explains on games kept apart, this network then nets/small3/final.pt | points lost in one look: first, best of four | one look against nets/small3/final.pt
+    5.0     1.0M   0.25M    24.5k |  36.09 0.083 | 69% | original 65.6% 68.7%, 4 other maps 63.0% 67.0%, boards 62.5% 67.2%, new boards 63.0% 66.8% | 0.26 0.00
+   10.0     1.7M   0.42M    41.0k |  34.29 0.161 | 68% | original 65.0% 66.8%, 4 other maps 61.3% 65.7%, boards 68.1% 71.2%, new boards 65.3% 68.4% | 0.32 0.01
+   11.1     1.9M   0.47M    46.8k |  35.31 0.176 | 57% | original 64.1% 66.4%, 4 other maps 62.2% 66.1%, boards 70.0% 73.2%, new boards 64.8% 68.3% | 0.32 0.01
+2027-01-01 01:43 paused
+2027-01-01 01:47 1.12 million weights
+minutes  learned  new positions, games | error while learning: points, choice | time spent playing | part of the final lead it explains on games kept apart, this network then nets/small3/final.pt | points lost in one look: first, best of four | one look against nets/small3/final.pt
+W0101 01:47:11.048000 20248 .venv\Lib\site-packages\torch\_inductor\utils.py:1806] [0/2] Not enough SMs to use max_autotune_gemm mode
+   16.1     3.5M   0.47M    46.8k |  29.45 0.184 | 27% | original 61.8% 66.4%, 4 other maps 60.6% 66.1%, boards 68.4% 73.2%, new boards 62.9% 68.3% | 0.35 0.01
+   21.2     4.5M   0.66M    66.3k |  28.74 0.208 | 57% | original 63.4% 67.8%, 4 other maps 61.8% 67.0%, boards 69.8% 73.5%, new boards 65.1% 69.4% | 0.40 0.01
+   26.2     5.2M   0.84M    84.0k |  34.70 0.245 | 66% | original 62.9% 66.3%, 4 other maps 62.3% 66.4%, boards 69.0% 72.5%, new boards 62.3% 67.0% | 0.40 0.01
+   31.3     6.0M   1.03M   103.4k |  37.10 0.253 | 65% | original 63.0% 66.5%, 4 other maps 62.5% 66.2%, boards 68.6% 72.1%, new boards 61.7% 65.9% | 0.41 0.01
+   36.3     6.7M   1.20M   121.2k |  38.02 0.247 | 67% | original 62.8% 66.5%, 4 other maps 63.3% 66.9%, boards 69.1% 72.7%, new boards 60.9% 65.0% | 0.41 0.01
+   41.4     7.4M   1.39M   139.8k |  38.46 0.239 | 65% | original 64.0% 67.5%, 4 other maps 63.5% 66.8%, boards 67.9% 71.5%, new boards 61.9% 65.6% | 0.41 0.01
+   46.4     8.2M   1.57M   158.0k |  38.64 0.237 | 66% | original 64.0% 67.7%, 4 other maps 63.4% 66.9%, boards 67.8% 71.6%, new boards 61.8% 65.9% | 0.42 0.01
+   51.5     8.9M   1.75M   176.5k |  40.07 0.238 | 67% | original 65.0% 68.5%, 4 other maps 63.7% 67.2%, boards 68.5% 72.1%, new boards 62.8% 67.0% | 0.43 0.01
+   56.6     9.6M   1.94M   194.4k |  41.97 0.238 | 65% | original 64.4% 68.3%, 4 other maps 63.9% 67.1%, boards 68.6% 71.9%, new boards 62.8% 66.7% | 0.43 0.01
+   61.7    10.3M   2.11M   213.1k |  44.10 0.242 | 67% | original 64.4% 68.1%, 4 other maps 64.0% 66.9%, boards 68.8% 72.0%, new boards 63.2% 67.0% | 0.43 0.01
+   66.0    10.9M   2.26M   228.4k |  45.80 0.245 | 66% | original 64.5% 68.0%, 4 other maps 64.3% 67.0%, boards 68.9% 71.8%, new boards 63.5% 67.1% | 0.43 0.01 | original 41.8% ±1.7, 129.5 to 133.5, area 11.3 to 11.8 | fjords 38.6% ±2.0, 130.6 to 134.8, area 11.5 to 12.0 | new boards 40.4% ±1.8, 131.2 to 135.4, area 10.9 to 11.3
+2027-01-01 02:44 done
