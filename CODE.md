@@ -65,7 +65,7 @@ Written 29 Dec 2026 from the code and the logs.
 | big5 | 256 | 8 | 8 | 7.8M | yes |
 | small1, small2, small2-full, small-tiles (with `news`) | 128 | 4 | 4 | 1.2M | yes |
 | big6-start, big6 (with `news` and `maps`) | 256 | 8 | 8 | 7.5M | yes |
-| small-maps-start, small-maps (with `news` and `maps`) | 128 | 4 | 4 | 1.1M | yes |
+| small-maps-start, small-maps, the small3 ones (with `news` and `maps`) | 128 | 4 | 4 | 1.1M | yes |
 
 All use the same code and files, so anything made for `big` works for `small`.
 Do not confuse them with the old small networks (`.net`), which run on the processor.

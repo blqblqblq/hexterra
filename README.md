@@ -15,8 +15,9 @@ change often. `TODO.md` and `CLAUDE.md` are its working notes.
 
 | Bot | File | Knows | Runs on |
 |---|---|---|---|
-| **big6**, 7.5 million weights: the best judge of a position | `nets/big6/final.pt` | any map, extra tiles, landscapes | NVIDIA graphics card, with PyTorch |
-| **small-maps**, 1.1 million weights: about as strong at first sight, and quicker | `nets/small-maps/final.pt` | the same | the same |
+| **small3**, 1.1 million weights: the strongest, and quick | `nets/small3/final.pt` | any map, extra tiles, landscapes | NVIDIA graphics card, with PyTorch |
+| **big6**, 7.5 million weights: the teacher of small3 | `nets/big6/final.pt` | the same | the same |
+| **small-maps**, 1.1 million weights: what small3 began as | `nets/small-maps/final.pt` | the same | the same |
 | **hour 8**, a small network of an older kind | `nets/run2/final.net` | the base game on the original map | any processor |
 
 How strong they are without reading ahead, as the share of games won with two
@@ -29,10 +30,15 @@ seats each (50% is even; give or take 1 or 2):
 | big6 against small-maps, original map with extra tiles and landscapes | 54% |
 | the same on the other four real maps | 61% to 65% |
 | the same on random maps that neither had seen | 66% |
+| small3 against small-maps, original map with extra tiles and landscapes | 58% |
+| the same on the other four real maps | 64% to 68% |
+| the same on random maps that neither had seen | 68% |
 
-In the first two matches both play the move that looks best at once. In the last
-three both judge the position after each of their four best moves. That is where
-big6 is better: at first sight the two are about even.
+In the first two matches both play the move that looks best at once. In the others
+both judge the position after each of their four best moves. That is where big6 is
+better than small-maps: at first sight the two are about even. At one table with
+big6, small3 ends ahead of it 52% of the time on the original map and 54% on random
+ones when both compare four moves, and 62% and 66% at first sight.
 
 The author considers himself a decent Terra Mystica player and often loses to the
 bots when they get 1 second of thinking time per decision on an RTX 3060,
@@ -67,7 +73,7 @@ ahead. `src/lib.rs` has a complete example.
 
 or with a network for the graphics card (see "The big networks" for what it needs):
 
-    cargo run --release --bin board -- --bot nets/big6/final.pt
+    cargo run --release --bin board -- --bot nets/small3/final.pt
 
 Then open http://localhost:7878. You play one seat against three bots. Click
 an outlined hex to see what you can do there. Moves you can only afford by
@@ -183,7 +189,7 @@ How the engine handles situations that players often ask about:
 
 With `--extra-tiles`, in `play` and `sim`, these join the other tiles, as in most
 competitive games online. The `board` has them by default (`--no-extra-tiles`
-leaves them out). Of the networks here small-tiles, small-maps and big6 have learned
+leaves them out). Of the networks here small-tiles, small-maps, small3 and big6 have learned
 them, and the landscapes.
 
 - Town tiles: 11 points (one copy); 4 points and a step of shipping, or a longer

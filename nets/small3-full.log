@@ -1,0 +1,204 @@
+2026-12-31 20:27 1.12 million weights, mix 1,1,1, 1962578 positions and 1961701 decisions at first
+minutes  learned | error while learning: points, choice | points lost in one look: first, best of four | points too many expected in rounds 0 and 1: it, the one it began as, the big one now and later | explains of the real lead: it, the one it began as | matches against that one
+   10.0    3.2M |  10.73 0.111 | 0.178 0.013 | -4.3 -5.2 -5.7 -5.5 | original 69.1% 69.3%, 4 other maps 66.5% 66.6%, boards 66.0% 66.2%, new boards 68.1% 68.0%, from people 82.3% 82.4%
+   20.2    6.5M |  10.63 0.112 | 0.170 0.013 | -4.2 -5.2 -5.7 -5.5 | original 69.3% 69.3%, 4 other maps 66.6% 66.6%, boards 66.2% 66.2%, new boards 68.3% 68.0%, from people 82.5% 82.4%
+   30.3    9.8M |  10.20 0.109 | 0.167 0.012 | -4.1 -5.2 -5.7 -5.5 | original 69.4% 69.3%, 4 other maps 66.6% 66.6%, boards 66.4% 66.2%, new boards 68.2% 68.0%, from people 82.6% 82.4%
+   40.4   13.1M |   9.90 0.106 | 0.163 0.011 | -4.2 -5.2 -5.7 -5.5 | original 69.4% 69.3%, 4 other maps 66.7% 66.6%, boards 66.3% 66.2%, new boards 68.4% 68.0%, from people 82.6% 82.4%
+   50.5   16.4M |   9.73 0.105 | 0.160 0.011 | -4.2 -5.2 -5.7 -5.5 | original 69.4% 69.3%, 4 other maps 66.7% 66.6%, boards 66.5% 66.2%, new boards 68.3% 68.0%, from people 82.6% 82.4%
+   60.6   19.7M |   9.47 0.102 | 0.156 0.010 | -4.1 -5.2 -5.7 -5.5 | original 69.4% 69.3%, 4 other maps 66.8% 66.6%, boards 66.5% 66.2%, new boards 68.5% 68.0%, from people 82.7% 82.4% | original, own 1: 53.3% ±2.0, 134.3 to 133.7, area 11.8 to 11.7 | original, own 4: 53.5% ±2.3, 133.1 to 131.9, area 11.5 to 11.3 | new boards, own 1: 53.2% ±2.1, 135.9 to 135.4, area 11.2 to 11.3 | new boards, own 4: 52.8% ±2.2, 133.9 to 133.4, area 10.8 to 10.9
+   73.7   23.1M |   9.21 0.100 | 0.154 0.010 | -4.2 -5.2 -5.7 -5.5 | original 69.6% 69.3%, 4 other maps 66.8% 66.6%, boards 66.8% 66.2%, new boards 68.5% 68.0%, from people 82.7% 82.4%
+   83.8   26.4M |   9.02 0.098 | 0.149 0.010 | -4.2 -5.2 -5.7 -5.5 | original 69.6% 69.3%, 4 other maps 66.9% 66.6%, boards 66.6% 66.2%, new boards 68.5% 68.0%, from people 82.8% 82.4%
+   93.9   29.7M |   8.74 0.095 | 0.146 0.009 | -4.2 -5.2 -5.7 -5.5 | original 69.5% 69.3%, 4 other maps 66.9% 66.6%, boards 66.9% 66.2%, new boards 68.4% 68.0%, from people 82.8% 82.4%
+  104.0   33.0M |   8.53 0.093 | 0.143 0.009 | -4.3 -5.2 -5.7 -5.5 | original 69.8% 69.3%, 4 other maps 67.0% 66.6%, boards 66.9% 66.2%, new boards 68.6% 68.0%, from people 82.8% 82.4%
+  114.1   36.3M |   8.37 0.091 | 0.139 0.009 | -4.3 -5.2 -5.7 -5.5 | original 69.7% 69.3%, 4 other maps 67.0% 66.6%, boards 67.0% 66.2%, new boards 68.5% 68.0%, from people 82.9% 82.4%
+  124.2   39.6M |   8.04 0.088 | 0.138 0.008 | -4.3 -5.2 -5.7 -5.5 | original 69.7% 69.3%, 4 other maps 67.0% 66.6%, boards 67.0% 66.2%, new boards 68.6% 68.0%, from people 82.9% 82.4% | original, own 1: 52.4% ±2.0, 133.8 to 133.4, area 11.8 to 11.7 | original, own 4: 54.9% ±2.3, 132.7 to 132.2, area 11.4 to 11.2 | new boards, own 1: 57.5% ±2.2, 136.5 to 134.6, area 11.3 to 11.2 | new boards, own 4: 54.5% ±2.3, 134.7 to 132.7, area 11.0 to 10.8
+  137.3   42.9M |   7.77 0.085 | 0.134 0.008 | -4.4 -5.2 -5.7 -5.5 | original 69.7% 69.3%, 4 other maps 67.0% 66.6%, boards 67.2% 66.2%, new boards 68.5% 68.0%, from people 82.8% 82.4%
+  147.4   46.2M |   7.56 0.083 | 0.132 0.007 | -4.4 -5.2 -5.7 -5.5 | original 69.7% 69.3%, 4 other maps 67.1% 66.6%, boards 67.0% 66.2%, new boards 68.4% 68.0%, from people 82.8% 82.4%
+  157.5   49.5M |   7.26 0.080 | 0.130 0.008 | -4.4 -5.2 -5.7 -5.5 | original 69.7% 69.3%, 4 other maps 67.2% 66.6%, boards 67.3% 66.2%, new boards 68.6% 68.0%, from people 82.9% 82.4%
+  167.6   52.8M |   7.09 0.078 | 0.126 0.007 | -4.5 -5.2 -5.7 -5.5 | original 69.8% 69.3%, 4 other maps 67.2% 66.6%, boards 67.1% 66.2%, new boards 68.6% 68.0%, from people 82.9% 82.4%
+  177.7   56.1M |   6.90 0.076 | 0.126 0.007 | -4.5 -5.2 -5.7 -5.5 | original 69.9% 69.3%, 4 other maps 67.2% 66.6%, boards 67.1% 66.2%, new boards 68.7% 68.0%, from people 82.8% 82.4%
+  187.9   59.4M |   6.65 0.072 | 0.123 0.007 | -4.6 -5.2 -5.7 -5.5 | original 70.0% 69.3%, 4 other maps 67.3% 66.6%, boards 67.1% 66.2%, new boards 68.8% 68.0%, from people 82.9% 82.4% | original, own 1: 50.3% ±2.1, 134.5 to 133.3, area 11.7 to 11.6 | original, own 4: 55.1% ±2.2, 133.4 to 132.0, area 11.5 to 11.3 | new boards, own 1: 53.6% ±2.0, 135.8 to 135.2, area 11.1 to 11.3 | new boards, own 4: 55.3% ±2.2, 134.9 to 133.3, area 11.0 to 10.9
+  200.9   62.7M |   6.49 0.070 | 0.123 0.007 | -4.6 -5.2 -5.7 -5.5 | original 70.0% 69.3%, 4 other maps 67.3% 66.6%, boards 67.3% 66.2%, new boards 68.9% 68.0%, from people 82.9% 82.4%
+  211.1   66.0M |   6.34 0.069 | 0.121 0.007 | -4.7 -5.2 -5.7 -5.5 | original 70.0% 69.3%, 4 other maps 67.3% 66.6%, boards 67.3% 66.2%, new boards 68.8% 68.0%, from people 83.0% 82.4%
+  221.2   69.3M |   6.19 0.066 | 0.120 0.006 | -4.7 -5.2 -5.7 -5.5 | original 70.1% 69.3%, 4 other maps 67.3% 66.6%, boards 67.4% 66.2%, new boards 68.8% 68.0%, from people 83.0% 82.4%
+  231.3   72.6M |   6.17 0.066 | 0.120 0.007 | -4.7 -5.2 -5.7 -5.5 | original 70.1% 69.3%, 4 other maps 67.3% 66.6%, boards 67.2% 66.2%, new boards 68.9% 68.0%, from people 83.0% 82.4%
+  240.0   75.5M |   6.13 0.066 | 0.118 0.006 | -4.7 -5.2 -5.7 -5.5 | original 70.1% 69.3%, 4 other maps 67.3% 66.6%, boards 67.3% 66.2%, new boards 68.8% 68.0%, from people 83.1% 82.4%
+2027-01-01 00:27 done
+== against small-maps, own 1, 00:27
+-- original, base game
+nets\small3\final.pt against nets/small-maps/final.pt, choosing from its own 1: 1200 games
+  wins 53.6% ±1.0, 130.0 to 128.6, area 11.1 to 11.1 (50% is even)
+-- original, tiles and landscapes
+nets\small3\final.pt against nets/small-maps/final.pt, choosing from its own 1: 1200 games
+  wins 55.4% ±1.1, 133.3 to 130.5, area 11.8 to 11.7 (50% is even)
+-- fire-ice-1, tiles and landscapes
+nets\small3\final.pt against nets/small-maps/final.pt, choosing from its own 1: 1200 games
+  wins 64.5% ±1.2, 133.8 to 127.9, area 11.6 to 11.2 (50% is even)
+-- fire-ice-2, tiles and landscapes
+nets\small3\final.pt against nets/small-maps/final.pt, choosing from its own 1: 1200 games
+  wins 62.8% ±1.2, 134.3 to 129.4, area 11.9 to 11.5 (50% is even)
+-- loon-lakes, tiles and landscapes
+nets\small3\final.pt against nets/small-maps/final.pt, choosing from its own 1: 1200 games
+  wins 63.6% ±1.2, 132.9 to 127.3, area 11.8 to 11.4 (50% is even)
+-- fjords, tiles and landscapes
+nets\small3\final.pt against nets/small-maps/final.pt, choosing from its own 1: 1200 games
+  wins 61.6% ±1.2, 135.0 to 130.1, area 12.0 to 11.6 (50% is even)
+-- random boards it never practised on, tiles and landscapes
+nets\small3\final.pt against nets/small-maps/final.pt, choosing from its own 1: 1800 games
+  wins 64.6% ±0.9, 136.5 to 130.1, area 11.4 to 11.0 (50% is even)
+== against small-maps, own 4, 00:39
+-- original, base game
+nets\small3\final.pt against nets/small-maps/final.pt, choosing from its own 4: 1200 games
+  wins 56.2% ±1.0, 129.6 to 127.0, area 10.9 to 10.7 (50% is even)
+-- original, tiles and landscapes
+nets\small3\final.pt against nets/small-maps/final.pt, choosing from its own 4: 1200 games
+  wins 58.3% ±1.1, 132.6 to 129.5, area 11.6 to 11.4 (50% is even)
+-- fire-ice-1, tiles and landscapes
+nets\small3\final.pt against nets/small-maps/final.pt, choosing from its own 4: 1200 games
+  wins 66.0% ±1.3, 133.1 to 126.3, area 11.5 to 10.9 (50% is even)
+-- fire-ice-2, tiles and landscapes
+nets\small3\final.pt against nets/small-maps/final.pt, choosing from its own 4: 1200 games
+  wins 63.9% ±1.2, 134.0 to 128.1, area 11.7 to 11.1 (50% is even)
+-- loon-lakes, tiles and landscapes
+nets\small3\final.pt against nets/small-maps/final.pt, choosing from its own 4: 1200 games
+  wins 65.1% ±1.2, 132.6 to 125.3, area 11.7 to 11.0 (50% is even)
+-- fjords, tiles and landscapes
+nets\small3\final.pt against nets/small-maps/final.pt, choosing from its own 4: 1200 games
+  wins 67.5% ±1.3, 134.7 to 128.0, area 11.9 to 11.2 (50% is even)
+-- random boards it never practised on, tiles and landscapes
+nets\small3\final.pt against nets/small-maps/final.pt, choosing from its own 4: 1800 games
+  wins 68.3% ±1.0, 135.7 to 127.6, area 11.4 to 10.6 (50% is even)
+== one table, own 1, auction, original, 00:58
+2400 games
+                       wins   points  place  towns  area
+small3           31.3% ±0.9    145.8   2.28   1.73  11.6
+small3-real      27.2% ±0.9    144.8   2.40   1.76  11.5
+small-maps       22.8% ±0.8    142.9   2.59   1.70  11.5
+big6             18.7% ±0.7    141.6   2.74   1.67  11.5
+
+ends before (row before column)
+                          A             B             C             D
+A small3                  -    53.8% ±0.9    56.9% ±0.9    61.6% ±0.9
+B small3-real    46.2% ±0.9             -    55.3% ±0.9    58.6% ±0.9
+C small-maps     43.1% ±0.9    44.7% ±0.9             -    53.5% ±0.9
+D big6           38.4% ±0.9    41.4% ±0.9    46.5% ±0.9             -
+
+stronghold in round 1, and in the whole game
+                        small3   small3-real    small-maps          big6
+Alchemists           91%   98%     87%   97%     93%  100%     91%  100%
+Darklings             0%   15%      0%   14%      0%   11%      0%    9%
+Dwarves               0%    9%      0%   12%      0%    8%      0%    9%
+Engineers             0%   14%      0%   11%      0%   15%      0%    8%
+Halflings             0%   11%      0%   10%      0%    8%      0%    7%
+Cultists              0%   45%      0%   51%      0%   53%      0%   44%
+Nomads                6%   19%      4%   15%      6%   12%      3%   11%
+Fakirs                0%   12%      1%   17%      0%   22%      0%   23%
+Giants               99%  100%     99%  100%     99%  100%     99%  100%
+Chaos-Magicians       0%    6%      0%    7%      0%    5%      0%    3%
+Swarmlings           96%  100%     96%   99%     93%   98%     94%   97%
+Mermaids              0%   34%      0%   32%      0%   38%      0%   31%
+Witches              12%   24%     12%   28%      7%   22%      9%   24%
+Auren                18%   88%     22%   90%     16%   80%     18%   86%
+== one table, own 1, auction, --boards D:/hexterra/boards/random-1.bin, 01:03
+2400 games
+                       wins   points  place  towns  area
+small3           36.2% ±0.9    149.6   2.15   1.89  11.5
+small3-real      28.5% ±0.8    147.8   2.32   1.86  11.2
+small-maps       18.8% ±0.7    142.9   2.75   1.72  10.9
+big6             16.5% ±0.7    143.2   2.78   1.73  11.0
+
+ends before (row before column)
+                          A             B             C             D
+A small3                  -    54.6% ±0.9    64.9% ±0.9    66.0% ±0.9
+B small3-real    45.4% ±0.9             -    60.2% ±0.9    62.1% ±0.9
+C small-maps     35.1% ±0.9    39.8% ±0.9             -    50.3% ±1.0
+D big6           34.0% ±0.9    37.9% ±0.9    49.7% ±1.0             -
+
+stronghold in round 1, and in the whole game
+                        small3   small3-real    small-maps          big6
+Alchemists           81%   99%     76%   99%     71%   98%     76%   98%
+Darklings             0%   15%      0%   10%      0%   16%      0%   12%
+Dwarves               0%   11%      0%    8%      0%    9%      0%    9%
+Engineers             0%   16%      0%   19%      0%   12%      0%    9%
+Halflings             0%   11%      0%   10%      0%    8%      0%    8%
+Cultists              0%   42%      0%   48%      0%   44%      0%   37%
+Nomads               25%   41%     22%   38%     27%   41%     18%   32%
+Fakirs                0%    8%      0%    7%      0%   15%      0%   23%
+Giants              100%  100%     99%  100%    100%  100%    100%  100%
+Chaos-Magicians       0%    7%      0%    5%      0%    3%      0%    9%
+Swarmlings           90%   97%     86%   98%     81%   96%     85%   96%
+Mermaids              0%   31%      0%   34%      0%   33%      0%   34%
+Witches              35%   49%     25%   45%     24%   39%     27%   42%
+Auren                31%   87%     31%   88%     29%   81%     26%   83%
+== one table, own 4, auction, original, 01:08
+2400 games
+                             wins   points  place  towns  area
+small3 own 4           29.5% ±0.9    144.4   2.36   1.73  11.5
+small3-real own 4      23.9% ±0.8    143.1   2.50   1.72  11.3
+small-maps own 4       20.8% ±0.8    141.3   2.70   1.66  11.2
+big6 own 4             25.8% ±0.8    143.6   2.45   1.69  11.5
+
+ends before (row before column)
+                                A             B             C             D
+A small3 own 4                  -    53.9% ±1.0    58.5% ±1.0    52.1% ±0.9
+B small3-real own 4    46.1% ±1.0             -    55.5% ±1.0    48.7% ±0.9
+C small-maps own 4     41.5% ±1.0    44.5% ±1.0             -    44.4% ±1.0
+D big6 own 4           47.9% ±0.9    51.3% ±0.9    55.6% ±1.0             -
+
+stronghold in round 1, and in the whole game
+                  small3 own 4 small3-real o small-maps ow    big6 own 4
+Alchemists           90%   99%     89%   99%     85%   97%     93%   99%
+Darklings             0%   12%      0%   14%      0%   13%      0%   10%
+Dwarves               0%    8%      0%    6%      0%    8%      0%    8%
+Engineers             0%   16%      0%   15%      0%   14%      0%    8%
+Halflings             0%   11%      0%    6%      0%   10%      0%    9%
+Cultists              0%   47%      0%   47%      0%   51%      0%   47%
+Nomads                7%   19%      5%   16%      7%   19%      5%   12%
+Fakirs                0%   12%      0%   12%      0%   21%      0%   24%
+Giants              100%  100%     99%  100%     99%  100%    100%  100%
+Chaos-Magicians       0%    6%      0%    4%      0%    4%      0%    8%
+Swarmlings           96%   99%     90%   95%     96%   98%     92%   99%
+Mermaids              0%   29%      0%   38%      0%   29%      0%   33%
+Witches              11%   22%     12%   28%     10%   16%     13%   20%
+Auren                17%   87%     21%   90%     15%   82%     19%   88%
+== one table, own 4, auction, --boards D:/hexterra/boards/random-1.bin, 01:15
+2400 games
+                             wins   points  place  towns  area
+small3 own 4           31.9% ±0.9    148.0   2.23   1.85  11.2
+small3-real own 4      26.9% ±0.8    146.0   2.41   1.81  11.0
+small-maps own 4       13.1% ±0.7    140.3   2.98   1.66  10.5
+big6 own 4             28.1% ±0.9    146.6   2.38   1.79  11.0
+
+ends before (row before column)
+                                A             B             C             D
+A small3 own 4                  -    54.3% ±0.9    69.2% ±0.9    53.6% ±1.0
+B small3-real own 4    45.7% ±0.9             -    64.1% ±0.9    49.1% ±0.9
+C small-maps own 4     30.8% ±0.9    35.9% ±0.9             -    35.3% ±0.9
+D big6 own 4           46.4% ±1.0    50.9% ±0.9    64.7% ±0.9             -
+
+stronghold in round 1, and in the whole game
+                  small3 own 4 small3-real o small-maps ow    big6 own 4
+Alchemists           78%   99%     73%   99%     73%   98%     78%   98%
+Darklings             0%   12%      0%   18%      0%   15%      0%   17%
+Dwarves               0%   11%      0%   11%      0%   10%      0%    9%
+Engineers             0%   12%      0%   12%      0%   12%      0%   11%
+Halflings             0%   13%      0%   13%      0%   11%      0%   10%
+Cultists              0%   39%      0%   44%      0%   44%      0%   47%
+Nomads               27%   43%     20%   34%     25%   38%     25%   36%
+Fakirs                0%    4%      0%    6%      0%    6%      0%   16%
+Giants              100%  100%    100%  100%     99%  100%     99%  100%
+Chaos-Magicians       0%    6%      0%    4%      0%    5%      0%    4%
+Swarmlings           83%   94%     88%   98%     78%   96%     89%   97%
+Mermaids              0%   34%      0%   33%      0%   36%      0%   32%
+Witches              37%   50%     33%   51%     29%   41%     33%   46%
+Auren                31%   89%     32%   89%     24%   86%     31%   87%
+nets/small3/final.pt: 100 games, everyone ends with 129.6 ±0.7
+  from round 0: ends +14.6 ±0.5 above expected, lead off by 10.4
+  from round 1: ends +9.3 ±0.6 above expected, lead off by 9.7
+  from round 2: ends +3.9 ±0.4 above expected, lead off by 8.7
+  from round 3: ends +3.1 ±0.4 above expected, lead off by 7.8
+  from round 4: ends +2.3 ±0.3 above expected, lead off by 6.8
+  from round 5: ends +1.3 ±0.3 above expected, lead off by 5.7
+  from round 6: ends -0.0 ±0.2 above expected, lead off by 4.3
+  own decision: points +0.17, lead +0.141 ±0.007, over 3 1.5%
+Fri Jan  1 01:28:17 RST 2027

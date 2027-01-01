@@ -133,6 +133,10 @@
       on the original and 25.7% +-0.8 on new boards, where 25% is even. It also expects the least
       too few points and is closest about the lead before round 1. So the full training goes on
       from small3-real with mix 1,1,1: `sh big/run-small3-more-games.sh`, `sh big/run-small3.sh`.
+      The full small3 is done (1 Jan, log `nets/small3-full.log`, 7M positions more, 4 hours):
+      with its own 4 it ends before small3-real 54%, before big6 52.1% +-0.9 on the original
+      and 53.6% +-1.0 on random boards. So it is at least as good as its teacher. What it expects
+      still rises as much as before during a game: +14.6 points from round 0, lead off by 10.4.
       The good ones of the four are all kept (`nets/small3-now`, `-later`, `-both`, `-real`; 4.5 MB each).
 - [ ] **A fixed group of opponents for every new network** (the user, 31 Dec): is it better in
       general, or only against the one before it? Matches against each of the four small3 mixes
@@ -169,6 +173,11 @@
                exp(points / T). T very large is the lead of now, T very small looks only at the strongest.
                With T = 10 and others at leads of +20, +5 and -15 they count for 80%, 18% and 2%.
                Built 31 Dec (`strong=T`). Try T = 5, 10, 20.
+             Done with big6 (31 Dec, `sh big/run-goals.sh`, `nets/results/goals.txt`, 2,400 games a
+             table, +-0.8, 25% is even): only winning is weaker (21.7% with auction starts, 23.2% with
+             20 each); `win=0.3` and `0.6` make no clear difference (27.2% and 25.5%, 26.1% and 24.7%);
+             nor does `strong` (23.9% to 26.3% with auction starts; T = 20 got 28.6% with 20 each, but
+             25.4% with an auction). So no goal is better without training.
              Judge by wins, not by points. The shortlist is still made for the usual lead, so a small
              gain counts. The goal that does best gets a training, so that the one look learns it too.
       3. [ ] A town lover and an area lover: imagined extra points per town, or per building in the
