@@ -15,7 +15,7 @@ use super::bot::{margin, won};
 use super::features::Features;
 use super::net::{Net, OUT};
 use super::plan::{is_about, plans, Plan};
-use super::taste::WIN_POINTS;
+use super::taste::{Taste, WIN_POINTS};
 use crate::*;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
@@ -35,13 +35,24 @@ pub struct Settings {
     /// Extra points everyone imagines for each building in their largest area.
     /// A nudge for practice games: it sways choices, not what is expected.
     pub area: f32,
+    /// How much the strongest opponents count, as `Taste::strong`. Only big networks
+    /// say what every seat will end with.
+    pub strong: f32,
     /// Lines a big network reads at the same time, at most. 0 is the old way:
     /// 32, or fewer once a line ends where others are still being read.
     pub group: usize,
 }
 impl Default for Settings {
     fn default() -> Self {
-        Settings { width: 12, temperature: 3.0, explore: 6.0, win: 0.0, area: 0.0, group: 128 }
+        Settings {
+            width: 12,
+            temperature: 3.0,
+            explore: 6.0,
+            win: 0.0,
+            area: 0.0,
+            strong: 0.0,
+            group: 128,
+        }
     }
 }
 impl Settings {
@@ -58,6 +69,7 @@ impl Settings {
             "explore" if number > 0.0 => self.explore = number,
             "win" if number <= 1.0 => self.win = number,
             "area" => self.area = number,
+            "strong" => self.strong = number,
             _ => return Err(bad()),
         }
         Ok(())
@@ -97,6 +109,16 @@ impl Value {
         }
         Value { worth, lead, own: s.players()[seat].vp as f32 + own, win }
     }
+    /// The same from every seat's further points, as a big network gives them.
+    fn of_all(s: &State, seat: usize, further: &[f32; 4], win: f32, set: &Settings) -> Value {
+        let [own, others, _] = seen_by(seat, further);
+        let mut out = Value::new(s, seat, [own, others, win], set);
+        if set.strong > 0.0 {
+            let taste = Taste { strong: set.strong, ..Taste::default() };
+            out.worth += (1.0 - set.win) * (taste.worth(s, seat, *further, 0.0) - out.lead);
+        }
+        out
+    }
     fn add(&mut self, v: Value) {
         self.worth += v.worth;
         self.lead += v.lead;
@@ -112,6 +134,8 @@ struct Child {
     prior: f32,
     /// Sum of the mover's values; starts with the network's own estimate.
     sum: Value,
+    /// Sum of every seat's final points, from a big network; for `study_all`.
+    all: [f32; 4],
     visits: f32,
     /// Threads now following a line through this option.
     busy: f32,
@@ -164,6 +188,7 @@ impl<'a> Valuer<'a> {
                 plan: k,
                 prior: weight(v) / total,
                 sum: v,
+                all: [0.0; 4],
                 visits: 1.0,
                 busy: 0.0,
                 full: 0,
@@ -221,6 +246,20 @@ impl<'a> Mind<'a> {
                 order
             }
             _ => (0..list.len()).collect(),
+        }
+    }
+
+    /// What positions are worth to a seat, without reading ahead.
+    pub fn values(self, all: &[State], seat: usize, set: &Settings) -> Vec<Value> {
+        match self {
+            Mind::Small(_) => {
+                all.iter().map(|s| Value::new(s, seat, self.predict(s, seat), set)).collect()
+            }
+            Mind::Big(big) => {
+                let asks: Vec<_> = all.iter().map(|s| (s, seat)).collect();
+                let further = big.further(&asks);
+                all.iter().zip(&further).map(|(s, f)| Value::of_all(s, seat, f, 0.0, set)).collect()
+            }
         }
     }
 
@@ -327,7 +366,7 @@ fn rate_all(
         for (k, after) in list {
             let values = exact_end(&after, set).unwrap_or_else(|| {
                 let f = further.next().unwrap();
-                std::array::from_fn(|i| Value::new(&after, i, seen_by(i, &f), set))
+                std::array::from_fn(|i| Value::of_all(&after, i, &f, 0.0, set))
             });
             rated.push((values, k, after));
         }
@@ -341,6 +380,7 @@ fn rate_all(
             plan,
             prior: weight(values[mover]) / total,
             sum: values[mover],
+            all: values.map(|v| v.own),
             visits: 1.0,
             busy: 0.0,
             full: 0,
@@ -402,6 +442,75 @@ fn grow_on(
         }
     }
     false
+}
+
+/// What reading ahead says about one position.
+pub(super) struct Reading {
+    /// Of every option followed: its number in `plans`, how much it is worth
+    /// at first sight and after reading ahead, and how many lines went there.
+    pub options: Vec<(usize, f32, f32, f32)>,
+    /// Every seat's final points after the best option, at first sight.
+    pub first: [f32; 4],
+    /// The same after reading ahead.
+    pub read: [f32; 4],
+}
+
+/// Lines per tree at the same time in `study_all`: many make them alike.
+const TOGETHER: usize = 8;
+
+/// Reads ahead from many positions at the same time, which keeps the graphics
+/// card busy: `nodes` positions for each. They must be on the same map.
+pub(super) fn study_all(big: &Big, all: &[State], nodes: usize, set: &Settings) -> Vec<Reading> {
+    let plant = |(root, sum): (Node, [Value; 4])| Tree {
+        nodes: vec![root],
+        explore: set.explore,
+        group: 0,
+        spread: false,
+        focus: vec![],
+        started: 0,
+        sum,
+        lines: 1.0,
+    };
+    let mut trees: Vec<Tree> =
+        expand_all(big, all, 2 * set.width, set).into_iter().map(plant).collect();
+    let sight = |t: &Tree| -> Vec<(f32, [f32; 4])> {
+        t.nodes[0].children.iter().map(|c| (c.sum.worth, c.all)).collect()
+    };
+    let first: Vec<_> = trees.iter().map(sight).collect();
+    loop {
+        let (mut lines, mut ends, mut line) = (vec![], vec![], vec![]);
+        for (k, t) in trees.iter_mut().enumerate() {
+            let size = (t.lines as usize / 2).clamp(1, TOGETHER);
+            t.group += 1;
+            for _ in 0..size {
+                if t.started >= nodes || t.solved(0).is_some() {
+                    break;
+                }
+                let Some(end) = t.reserve_any(&mut line) else { break };
+                t.started += 1;
+                lines.push((k, line.clone()));
+                ends.push(end);
+            }
+        }
+        if lines.is_empty() {
+            break;
+        }
+        for ((k, line), (node, values)) in lines.iter().zip(expand_all(big, &ends, set.width, set))
+        {
+            trees[*k].add(line, node, values);
+        }
+    }
+    let reading = |(t, first): (&Tree, Vec<(f32, [f32; 4])>)| {
+        let told = t.verdicts();
+        let best = pick(&told);
+        let at = told.iter().position(|v| v.plan == best.plan).unwrap();
+        let c = &t.nodes[0].children[at];
+        let read = c.exact.map_or(c.all.map(|x| x / c.visits), |v| v.map(|v| v.own));
+        let options = told.iter().zip(&first);
+        let options = options.map(|(v, f)| (v.plan, f.0, v.value.worth, v.visits)).collect();
+        Reading { options, first: first[0].1, read }
+    };
+    trees.iter().zip(first).map(reading).collect()
 }
 
 /// How often a person plays the network's first favourite, the second and so on:
@@ -492,10 +601,9 @@ impl Memory {
         }
         if own.len() > 1 {
             let seat = s.to_move();
-            let out = Mind::Big(big).predict_plans(s, &own, seat);
-            let worth =
-                |(p, &o): (&Plan, &[f32; OUT])| Value::new(&p.after, seat, o, &self.set).worth;
-            let worths: Vec<f32> = own.iter().zip(&out).map(worth).collect();
+            let after: Vec<State> = own.iter().map(|p| p.after).collect();
+            let values = Mind::Big(big).values(&after, seat, &self.set);
+            let worths: Vec<f32> = values.iter().map(|v| v.worth).collect();
             own = ranked(&worths).iter().take(ASKED).map(|&k| own[k]).collect();
         }
         new.extend(own.iter().map(|p| (0, p.after)));
@@ -791,6 +899,7 @@ impl Tree {
             child.node = Some(next);
             child.exact = exact;
             child.sum.add(values[mover]);
+            child.all.iter_mut().zip(values).for_each(|(sum, v)| *sum += v.own);
             child.visits += 1.0;
             child.busy -= 1.0;
             // The mover would rather take a known better option than this one.
@@ -809,8 +918,7 @@ impl Tree {
 }
 
 fn exact_end(s: &State, set: &Settings) -> Option<[Value; 4]> {
-    s.is_over()
-        .then(|| std::array::from_fn(|seat| Value::new(s, seat, [0.0, 0.0, won(s, seat)], set)))
+    s.is_over().then(|| std::array::from_fn(|i| Value::of_all(s, i, &[0.0; 4], won(s, i), set)))
 }
 
 /// What a tree found out about one option of the first position.
@@ -962,12 +1070,12 @@ pub fn advise<'a>(
     let (mind, seat) = (mind.into(), s.to_move());
     let mut list = vec![];
     plans(s, &mut list);
-    let out = mind.predict_plans(s, &list, seat);
-    let glance = |(plan, &out): (&Plan, &[f32; OUT])| {
+    let after: Vec<State> = list.iter().map(|p| p.after).collect();
+    let glance = |(plan, value): (&Plan, Value)| {
         let exact = plan.after.is_over();
-        Advice { plan: *plan, value: Value::new(&plan.after, seat, out, &set), lines: 0.0, exact }
+        Advice { plan: *plan, value, lines: 0.0, exact }
     };
-    let all: Vec<Advice> = list.iter().zip(&out).map(glance).collect();
+    let all: Vec<Advice> = list.iter().zip(mind.values(&after, seat, &set)).map(glance).collect();
     let best_first = |a: &Advice, b: &Advice| b.value.worth.total_cmp(&a.value.worth);
     // What the network would never consider itself comes last.
     let chosen = mind.shortlist(s, &list, OWN_ADVISED);

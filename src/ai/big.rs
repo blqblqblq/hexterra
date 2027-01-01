@@ -9,6 +9,7 @@
 use super::arena::{config, random_factions, Report, SPLITS};
 use super::bot::*;
 use super::dataset;
+use super::digs::Digs;
 use super::features::{raw_dense, Features, DENSE};
 use super::human::Human;
 use super::net::*;
@@ -123,7 +124,7 @@ pub const RECORD: usize = INPUT + 1 + 2 * TARGETS;
 const POINT: f32 = 64.0;
 const UNKNOWN: i16 = i16::MIN;
 /// Flags of a record.
-const JUDGE: u8 = 1;
+pub(super) const JUDGE: u8 = 1;
 /// The game began from a moment in one of people.
 const PEOPLE: u8 = 2;
 const HELD: usize = 50;
@@ -651,6 +652,9 @@ pub struct Practice {
     /// Share of the games in which someone must or must not build the
     /// stronghold in round 1.
     pub openings: f32,
+    /// Share of the games in which someone must upgrade digging, see `Digs`. Only
+    /// with `lessons`.
+    pub digs: f32,
     /// Share of the big network's own games that begin at or before a position
     /// that turned out very different from what was expected.
     pub again: f32,
@@ -680,9 +684,22 @@ pub struct Practice {
 impl Default for Practice {
     fn default() -> Self {
         let (area, keep, openings, again) = (0.0, 1, 0.0, 0.0);
-        let (mix, tries, trace) = (false, 0.0, LAMBDA);
+        let (mix, tries, trace, digs) = (false, 0.0, LAMBDA, 0.0);
         let (maps, lessons, taste, starts) = (None, false, Taste::default(), 0.0);
-        Practice { area, keep, openings, again, mix, tries, trace, maps, lessons, taste, starts }
+        Practice {
+            area,
+            keep,
+            openings,
+            digs,
+            again,
+            mix,
+            tries,
+            trace,
+            maps,
+            lessons,
+            taste,
+            starts,
+        }
     }
 }
 
@@ -1309,6 +1326,10 @@ struct Game {
     /// Moves made since the last step.
     since: i32,
     opening: Option<Opening>,
+    /// Upgrades of digging that someone must still make, and the round of the
+    /// last one.
+    digs: Option<Digs>,
+    dug: Option<u8>,
     /// Something new that someone still has to do, and whether it was done since
     /// the last step.
     task: Option<Try>,
@@ -1345,7 +1366,7 @@ struct Taught {
 
 /// Marks a taught position from which on everyone played well, so that the
 /// result says what it is worth.
-const WELL: u8 = 4;
+pub(super) const WELL: u8 = 4;
 /// Giving away more points than this in one look is not playing well.
 const ODD: f32 = 1.5;
 
@@ -1379,6 +1400,7 @@ impl Game {
         (self.state, self.person, self.auction) = (state, person, false);
         self.flags |= PEOPLE;
         (self.opening, self.task, self.forced) = (None, None, false);
+        self.digs = None;
         // Who was the last to move matters little; what it was worth is not
         // known yet, see `decide`.
         let last = (state.to_move() + self.rng.below(4)) % 4;
@@ -1414,7 +1436,12 @@ impl Game {
 
     /// Plays one of the options that look best at once.
     fn dash(&mut self, scores: &[f32], most: usize) {
-        let mut order = ranked(scores);
+        // Someone who saves up for an upgrade likes other things.
+        let mut scores = scores.to_vec();
+        let sways = self.digs.and_then(|d| d.sways(&self.state, &self.options));
+        scores.iter_mut().zip(sways.unwrap_or_default()).for_each(|(x, more)| *x += more / SHARP);
+        let forced = self.opening.is_some() || self.digs.is_some_and(|d| d.begun(&self.state));
+        let mut order = ranked(&scores);
         order.truncate(most);
         let mut t = Thinker::default();
         t.values = order.iter().map(|&k| SHARP * scores[k]).collect();
@@ -1423,12 +1450,16 @@ impl Game {
         let k = order[pick];
         self.tried(k);
         let gives = t.values[0] - t.values[pick];
-        if self.lessons && (std::mem::take(&mut self.cut) || self.opening.is_some() || gives > ODD)
-        {
+        if self.lessons && (std::mem::take(&mut self.cut) || forced || gives > ODD) {
             self.well_from = self.taught.len();
         }
         self.last = self.state.to_move();
-        self.state = self.options[k].after;
+        let after = self.options[k].after;
+        let left = self.digs.and_then(|d| d.after(&self.state, &after));
+        if left != self.digs {
+            (self.digs, self.dug) = (left, Some(self.state.round));
+        }
+        self.state = after;
         // Not `clear`: room for the most options it ever had, in thousands of
         // games, takes gigabytes.
         self.options = vec![];
@@ -1460,12 +1491,18 @@ pub fn solo(
         let state = State::new(&cfg, &mut rng);
         let opening = Opening::draw(&state, o.how.openings, &mut rng);
         let task = if judged { None } else { Try::draw(&cfg, o.how.tries, &mut rng) };
+        let digs = match o.how.lessons && opening.is_none() && task.is_none() {
+            true => Digs::draw(&state, o.how.digs, &mut rng),
+            false => None,
+        };
         let from = o.human.as_ref().filter(|x| (rng.below(1000) as f32) < 1000.0 * x.1);
         let auction = (rng.below(1000) as f32) < 1000.0 * o.how.starts && state.at_start();
         let mut game = Game {
             state,
             auction,
             opening,
+            digs,
+            dug: None,
             task,
             cut: false,
             forced: opening.is_some(),
@@ -1703,14 +1740,18 @@ fn list_for_lessons(o: &Solo, g: &mut Game) {
     g.options.clear();
     while !g.state.is_over() {
         plans(&g.state, &mut all);
-        // More of them soon after a forced stronghold: that is what it must
-        // learn to judge.
-        let often = if g.forced && g.state.round <= 2 { o.sparse.div_ceil(3) } else { o.sparse };
+        // More of them soon after a forced stronghold or upgrade: that is what it
+        // must learn to judge.
+        let soon =
+            g.forced && g.state.round <= 2 || g.dug.is_some_and(|round| g.state.round <= round + 1);
+        let often = if soon { o.sparse.div_ceil(3) } else { o.sparse };
         let seen = std::mem::take(&mut g.seen);
         g.full = all.len() > 1 && !seen && (g.fresh || g.rng.below(often) == 0);
         if !g.full {
             let allowed = g.opening.and_then(|x| x.allowed(&g.state, &all));
             let allowed = allowed.or_else(|| g.task.and_then(|x| x.allowed(&g.state, &all)));
+            let allowed =
+                allowed.or_else(|| g.digs.and_then(|x| x.allowed(&g.state, &all, &mut g.rng)));
             if let Some(allowed) = allowed {
                 all = allowed.iter().map(|&k| all[k]).collect();
             }
@@ -1779,6 +1820,14 @@ fn shorten(g: &mut Game, values: &[f32], top: usize, extra: usize) {
                     .filter(builds)
                     .max_by(|&a, &b| values[a].total_cmp(&values[b])),
             );
+        }
+    }
+    // So is an upgrade that someone is working towards.
+    if g.digs.is_some_and(|d| d.seat == seat && d.begun(s)) {
+        let digs = |k: &usize| Digs::upgrades(&g.options[*k]);
+        if !order.iter().any(digs) {
+            let best = more.iter().copied().filter(digs);
+            order.extend(best.max_by(|&a, &b| values[a].total_cmp(&values[b])));
         }
     }
     // What a person did there, so that it learns what those see and it does not.
@@ -1870,25 +1919,39 @@ fn learn_from<'a>(
 fn write_taught(g: &Game, out: &mut Vec<u8>) {
     let end = &g.state;
     for (k, Taught { state, view, now, later }) in g.taught.iter().enumerate() {
-        let seats: [usize; 4] = std::array::from_fn(|k| (view + k) % 4);
-        let real = seats.map(|q| (end.players()[q].vp - state.players()[q].vp) as f32);
-        let others = |x: [f32; 4]| x[1..].iter().sum::<f32>() / 3.0;
-        let truth = [real[0], others(real)];
-        let lesson = Lesson {
-            own: truth[0],
-            others: truth[1],
-            win: Some(won(end, *view)),
-            each: Some([real[1], real[2], real[3]]),
-            guess: [now[*view][0], others(seats.map(|q| now[q][0]))],
-            truth: Some(truth),
-            end: Some(ending(end)),
-        };
-        write(state, *view, &lesson, g.flags | if k >= g.well_from { WELL } else { 0 }, out);
-        for x in [now, later] {
-            let points = seats.map(|q| (x[q][0] * POINT).round() as i16);
-            let win = [(x[*view][1] * 10000.0).round() as i16];
-            points.iter().chain(&win).for_each(|v| out.extend(v.to_le_bytes()));
-        }
+        let flags = g.flags | if k >= g.well_from { WELL } else { 0 };
+        write_judged(state, *view, end, &[*now, *later], flags, out);
+    }
+}
+
+/// A position with the real result as the target, and then what was thought of
+/// it: every seat's further points and chance of winning, once or more often.
+pub(super) fn write_judged(
+    state: &State,
+    view: usize,
+    end: &State,
+    thoughts: &[[[f32; 2]; 4]],
+    flags: u8,
+    out: &mut Vec<u8>,
+) {
+    let seats: [usize; 4] = std::array::from_fn(|k| (view + k) % 4);
+    let real = seats.map(|q| (end.players()[q].vp - state.players()[q].vp) as f32);
+    let others = |x: [f32; 4]| x[1..].iter().sum::<f32>() / 3.0;
+    let truth = [real[0], others(real)];
+    let lesson = Lesson {
+        own: truth[0],
+        others: truth[1],
+        win: Some(won(end, view)),
+        each: Some([real[1], real[2], real[3]]),
+        guess: [thoughts[0][view][0], others(seats.map(|q| thoughts[0][q][0]))],
+        truth: Some(truth),
+        end: Some(ending(end)),
+    };
+    write(state, view, &lesson, flags, out);
+    for x in thoughts {
+        let points = seats.map(|q| (x[q][0] * POINT).round() as i16);
+        let win = [(x[view][1] * 10000.0).round() as i16];
+        points.iter().chain(&win).for_each(|v| out.extend(v.to_le_bytes()));
     }
 }
 
@@ -1955,7 +2018,7 @@ fn decide<'a>(
 }
 
 /// Adds a decision to `out`, for learning to compare options in one look.
-fn remember(s: &State, options: &[Plan], values: &[f32], flags: u8, out: &mut Vec<u8>) {
+pub(super) fn remember(s: &State, options: &[Plan], values: &[f32], flags: u8, out: &mut Vec<u8>) {
     let start = out.len();
     out.resize(start + decision_on(s.map_number()), 0);
     let (x, rest) = out[start..].split_at_mut(input_on(s.map_number()));
@@ -2515,7 +2578,7 @@ mod tests {
         let learned = |cut: bool| -> Vec<f32> {
             let steps = [step(7.0, false), step(9.0, false), step(30.0, cut)];
             let (mut out, never) = (vec![], &mut |_: &State| unreachable!());
-            teach(&steps, &end, true, 0.0, 1.0, never, || true, 0, &mut out);
+            teach(&steps, &end, true, 0.0, 1.0, &Taste::default(), never, || true, 0, &mut out);
             let word = |r: &[u8]| i16::from_le_bytes([r[INPUT + 1], r[INPUT + 2]]) as f32 / POINT;
             out.chunks(RECORD).map(word).collect()
         };

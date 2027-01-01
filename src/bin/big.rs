@@ -36,6 +36,8 @@ big collect DIR [options]   play games of a small network and save the positions
                             position that turned out to be a surprise
   --openings X              share of the games in which someone must or must not
                             build the stronghold in round 1 (default 0)
+  --digs X                  (--lessons) share of the games in which someone must
+                            upgrade digging once or twice (default 0)
   --mix                     (solo) games with and without the extra tiles, the
                             special landscapes and the clockwise turn order
   --tries X                 (solo) share of the games with something new in which
@@ -165,6 +167,7 @@ fn run() -> Result<(), String> {
         v.map_or(Ok(or), |v| v.parse::<f32>().map_err(|_| format!("not a number: {v}")))
     };
     let openings = decimal(take("--openings"), 0.0)?;
+    let digs = decimal(take("--digs"), 0.0)?;
     let again = decimal(take("--again"), 0.0)?;
     let tries = decimal(take("--tries"), 0.0)?;
     let trace = decimal(take("--trace"), big::Practice::default().trace)?.clamp(0.0, 1.0);
@@ -187,6 +190,7 @@ fn run() -> Result<(), String> {
         area,
         keep,
         openings,
+        digs,
         again,
         mix,
         tries,

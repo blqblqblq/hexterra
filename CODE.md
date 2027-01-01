@@ -20,6 +20,8 @@ Written 29 Dec 2026 from the code and the logs.
 | `src/ai/features.rs` | inputs of the small `.net` networks; its dense part is also input of the `.pt` ones |
 | `src/ai/big.rs` | everything of the `.pt` networks on the Rust side: inputs, options, practice games, matches, the link to Python |
 | `src/ai/taste.rs` | `Taste`: what a player is after: extra points per town or building in the area, the strongest opponents counting more, the chance of winning |
+| `src/ai/digs.rs` | `Digs`: practice games in which a player must upgrade digging, and saves up for it first (`big solo --lessons --digs X`, `play.py --digs`) |
+| `src/ai/deeper.rs`, `examples/deeper.rs`, `big/deeper.py` | does a small network learn more from a big one that reads ahead (`study_all` in `search.rs`)? Positions judged both ways, then two short trainings and matches |
 | `src/ai/party.rs` | matches with several big networks at a table, with `big/party.py` |
 | `src/ai/human.rs` | games of people: `rebuild` works out the moves, `Human::moment` gives a position from one |
 | `src/ai/search.rs` | reading ahead, `Memory` (what is kept between turns), `advise` (Show best move) |
@@ -38,8 +40,8 @@ Written 29 Dec 2026 from the code and the logs.
 | `big/play.py` | a network plays itself and saves games, without learning; `--boards --mix --quick` as in `live.py` |
 | `big/humans.py` | the monthly files of terra.snellman.net in a short form, without names |
 | `big/party.py` | up to four different networks at a table, each with its own goal: `A.pt B.pt,look=4,strong=10`; `--auction`, `--factions`, `--strongholds` (how often who builds it in round 1) |
-| `big/match.py`, `serve.py`, `label.py` | a match; answers for boards and `ai`; positions for copying into a `.net` |
-| `examples/` | `jumps` (surprises), `climb` (whether what a network expects rises during a game, on instinct or reading ahead), `disagree` (plays out a person's move and the network's favourite from saved games, to see who was right), `pace` (lines per second), `persistent`, `digging`, `bench`, `boards` (a page of random boards) |
+| `big/match.py`, `serve.py`, `label.py` | a match; answers for boards and `ai` (`CARD=0.2` in the environment: at most that share of the card); positions for copying into a `.net` |
+| `examples/` | `jumps` (surprises), `climb` (whether what a network expects rises during a game, on instinct or reading ahead), `disagree` (plays out a person's move and the network's favourite from saved games, to see who was right; with `ONLY="text"` only moves with that text; also games with an auction or copied from elsewhere. It judges the moves of the seat in `human`: change that number in a copy of the file for another player), `spades` (what it costs to be forced to upgrade digging: the same games with and without), `pace` (lines per second), `persistent`, `digging`, `bench`, `boards` (a page of random boards) |
 
 ## The engine
 
@@ -278,7 +280,7 @@ positions; Python writes back the answers.
 
 `board.rs` serves `board.html` (built into the program: rebuild after a change) on
 port 7878. `GET /state` is everything as JSON and also the format of saved games;
-`POST /move /bid /undo /bookmark /back /forget /new /restart /pause /next /persistent /hint /ask`. One thread,
+`POST /move /bid /undo /bookmark /back /forget /new /restart /pause /next /persistent /chase /hint /ask`. One thread,
 `play_bots`, plays the bots. `Game::open` replays a saved game from its log text, so
 changing how moves are written breaks old games. `Setup` is what a new game begins with. "Extra tiles" and "landscapes" are
 two separate boxes for a new game, both on by default (the user, 29 Dec); only here,
@@ -300,15 +302,34 @@ lowest step down, or 0 at once if that seat is over 40 points better than the wo
 seat; `Game::open` does them again, so undo goes back into the auction. `human` is the seat won, once
 it is over. Games from before have no `auction`.
 
+**Minding the leader** (the user, 1 Jan 2027): `Game::chase`, a box on the page (`POST /chase?on=1`), off at
+first, only with a big network, for the bots and the advice. It sets `Settings::strong` to `CHASE` (20), the same
+goal as `Taste::strong`: own points minus the others' average with weights exp((points - highest of those three) / 20).
+Reading ahead then assumes that everybody plays like that. Elsewhere: `FILE.pt@200,strong=20`. Advice has both:
+`lead`, and `worth`, which the page shows and sorts by while the box is on. It is not in saved games.
+
+**Mirroring a game from elsewhere** (1 Jan 2027): `Setup::mirror` holds a `Mirror`: factions, starting
+points, round tiles and bonus cards. `Mirror::read` checks them, for `POST /new?mirror=1&...` (400 with
+`error` if it can't be) as well as for saved games. With `auction=2` the person also enters everyone's bids
+on those four factions, with `auction=1` who picks which one too; without it there is no auction, and
+`points` counts. In `/state`, `auction.advice` is what a bot would bid now. `Game::enters` says whether the
+person decides what happens now: in such a game always, otherwise only in their own turn; use it instead
+of comparing with `human`, which stays the person's own seat. Every entry goes into `history`, and
+`Game::decision` and `Memory` belong to whoever is to move. `GET /deal` gives the form its names and a
+random start. In `/state`, `mirror` is null or that set-up; files from before do not have it. "Extra
+tiles" then only means the town tiles: the extra bonus card and round tile are in play if they are
+chosen. Always the usual rule for the second spade (the user).
+
 ## Tests
 
 `cargo test`, without `--release`: the test profile is optimised. Building takes
 about 15 seconds, `ai` and `big` 25 to 30 each, the others 2 or less; run them side
 by side with `--test NAME`. `memory_gives_advice` in `big` fails every time since at
 least 29 Dec (`kept.size() > 1`, not looked into yet). Per file:
-`rules` (55 tests, one small position per rule), `random` (whole random games with checks,
+`--lib` (forced tries and upgrades; not run by `--test NAME`), `rules` (55 tests, one small position per rule), `random` (whole random games with checks,
 also with extra tiles and landscapes), `replay` (two real games from Snellman's site),
 `styles` (goals, auction starts, several networks at a table), `human` (one real game rebuilt), `ai` (plans, `.net` networks, search), `big` (inputs, practice games, matches,
 `Memory`; without a graphics card), `wide` (all maps and random boards), `board` (maps, masks and random boards),
 `auction` (bids, bots that bid, starting with 0 points). In the board program itself (`--bin board`):
-saved games with and without an auction open again, undo through the bids, and bookmarks.
+saved games with and without an auction open again, undo through the bids, bookmarks, mirrored games
+(every seat decides, undo, saving, wrong set-ups), and all files in `games/` still open.

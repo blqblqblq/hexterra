@@ -17,6 +17,7 @@ use hexterra::ai::arena::random_factions;
 use hexterra::ai::big::Big;
 use hexterra::ai::bot::{margin, won};
 use hexterra::ai::plan::{plans, Plan};
+use hexterra::auction::Dealt;
 use hexterra::board::{find_map, BASE_MAP};
 use hexterra::*;
 
@@ -42,6 +43,26 @@ fn saved(text: &str) -> Option<(usize, Vec<(State, State, String)>)> {
         rest[..rest.find(|c: char| !c.is_ascii_digit())?].parse().ok()
     };
     let (seed, human) = (number(text, "seed")? as u64, number(text, "human")?);
+    // With an auction: who is at which seat, and with how many points. Games that
+    // were copied from elsewhere also bring their tiles. Without an auction those
+    // can't be read here.
+    let numbers = |text: &str, key: &str| -> Option<Vec<i16>> {
+        let rest = text.split_once(&format!("\"{key}\":["))?.1;
+        rest.split(']').next()?.split(',').map(|n| n.trim().parse().ok()).collect()
+    };
+    let sold = text.split_once("\"auction\":{").map(|x| x.1);
+    let dealt = match sold {
+        Some(sold) => Some(Dealt::find(sold.split('"').nth(3)?)?),
+        None => None,
+    };
+    let auction = match sold {
+        Some(sold) => {
+            let held = sold.split_once("\"held\":[[")?.1.split("]]").next()?;
+            let points = held.split("],[").map(|h| h.split(',').nth(2)?.trim().parse().ok());
+            Some((numbers(sold, "factions")?, points.collect::<Option<Vec<i16>>>()?))
+        }
+        None => None,
+    };
     let log = &text[text.find("\"log\":[")? + 7..];
     let log: Vec<&str> = log[..log.find("\"]]")?].split("\"],").collect();
     let log: Vec<&str> = log.iter().filter_map(|l| Some(l.split_once(",\"")?.1)).collect();
@@ -59,10 +80,25 @@ fn saved(text: &str) -> Option<(usize, Vec<(State, State, String)>)> {
     'way: for (loose_spades, choose) in [(false, false), (false, true), (true, false), (true, true)]
     {
         let mut rng = Rng::new(seed);
-        let factions = if choose { vec![] } else { random_factions(&mut rng) };
+        let factions = match dealt {
+            Some(how) => how.factions(&mut rng),
+            None if choose => vec![],
+            None => random_factions(&mut rng),
+        };
         let cfg =
             Config { factions, pass_order, extra, landscapes, map, loose_spades, ..Config::new(4) };
         let mut s = State::new(&cfg, &mut rng);
+        if let Some((_, tiles)) = text.split_once("\"mirror\":{") {
+            let rounds: Vec<u8> = numbers(tiles, "rounds")?.iter().map(|&t| t as u8).collect();
+            s.scoring = rounds.try_into().ok()?;
+            s.bonus_free = numbers(tiles, "cards")?.iter().fold(0, |all, c| all | 1 << c);
+        }
+        if let Some((factions, points)) = &auction {
+            if dealt == Some(Dealt::Picked) {
+                factions.iter().for_each(|&f| s.apply(Move::PickFaction(f as u8)));
+            }
+            s.start_with(points);
+        }
         let mut all = vec![];
         for &(from, to) in steps.iter().filter(|s| s.0 < s.1) {
             let Some(moves) = log.get(from..to) else { continue 'way };

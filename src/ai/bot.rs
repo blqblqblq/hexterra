@@ -45,7 +45,8 @@ impl Bot {
     /// the network look into 200 positions per decision, `path@50ms` lets it
     /// think that long on one thread. Settings of the search can follow, as in
     /// `path@200,explore=3,width=8,temperature=2`; without search only
-    /// `path,win=0.5` makes a difference. A big network, `big.pt`, makes its
+    /// `path,win=0.5` makes a difference, or `strong=20` for a big network: the
+    /// strongest opponents then count more. A big network, `big.pt`, makes its
     /// own shortlists, or lets a small one do that: `big.pt+small.net`; both
     /// with the same additions.
     pub fn parse(name: &str) -> Result<Bot, String> {
@@ -99,6 +100,9 @@ impl Bot {
                 if let Some(big) = big {
                     return big_bot(big, Some(net), budget, set);
                 }
+                if set.strong > 0.0 {
+                    return Err(format!("{path} does not say what every opponent will end with"));
+                }
                 Ok(match budget {
                     Some(budget) => Bot::Search(net, budget, set),
                     None => Bot::Net(net, set),
@@ -116,6 +120,15 @@ impl Bot {
             (Bot::Big(big, _, set), Some(budget)) => Bot::Big(big, budget, set),
             (bot, _) => bot,
         }
+    }
+
+    /// The same bot, but the strongest opponents count more, as `Taste::strong`.
+    /// Only for a big network; 0 is the usual game.
+    pub fn against_strong(mut self, strong: f32) -> Bot {
+        if let Bot::Big(_, _, set) = &mut self {
+            set.strong = strong;
+        }
+        self
     }
 
     /// The network behind the bot, if it has one, and its settings.

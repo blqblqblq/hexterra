@@ -484,6 +484,46 @@ fn seats_are_turned_back() {
     assert_eq!(Mind::Big(&big).predict(&end, 2), [0.0; 3]);
 }
 
+/// With `strong` a point for the leader weighs more than one for the last, at a
+/// glance, when reading ahead and at the end of the game. What is shown stays the lead.
+#[test]
+fn the_leader_counts_more() {
+    use hexterra::ai::taste::Taste;
+    let net = Arc::new(Net::new(&mut Rng::new(2)));
+    // Seen from a seat, the ones after it still get 30, 20 and 0 points.
+    let numbers = |size| -> Vec<u8> {
+        (0..size / 4).flat_map(|k| [10f32, 30.0, 20.0, 0.0][k % 4].to_le_bytes()).collect()
+    };
+    let big = Arc::new(Big::new(Some(net), move |_, size| Ok(numbers(size))));
+    let mut rng = Rng::new(1);
+    let s = State::new(&config(random_factions(&mut rng)), &mut rng);
+    let end = play_out(s, [&Bot::Greedy; 4], &mut rng, &mut Thinker::default());
+    let usual = Settings::default();
+    let strong = Settings { strong: 20.0, ..usual };
+    let taste = Taste { strong: 20.0, ..Taste::default() };
+    for seat in 0..4 {
+        let old = Mind::Big(&big).values(&[s, end], seat, &usual);
+        let new = Mind::Big(&big).values(&[s, end], seat, &strong);
+        for (k, (x, further)) in [(s, [10.0, 30.0, 20.0, 0.0]), (end, [0.0; 4])].iter().enumerate()
+        {
+            let further = std::array::from_fn(|q| further[(q + 4 - seat) % 4]);
+            assert_eq!(old[k].worth, old[k].lead);
+            assert_eq!((new[k].lead, new[k].own), (old[k].lead, old[k].own));
+            assert!((new[k].worth - taste.worth(x, seat, further, 0.0)).abs() < 1e-3);
+            assert!(new[k].worth < new[k].lead);
+        }
+    }
+    let bot = |strong| Bot::Big(big.clone(), Budget::Nodes(30), usual).against_strong(strong);
+    let think = |bot: &Bot| {
+        let Bot::Big(big, budget, set) = bot else { unreachable!() };
+        pick(&study_as(Mind::Big(big), &s, *budget, *set)).value
+    };
+    let (old, new) = (think(&bot(0.0)), think(&bot(20.0)));
+    assert!((old.worth - old.lead).abs() < 1e-3);
+    assert!(new.worth < new.lead - 1.0);
+    assert!(Bot::parse("nets/run3/stopped.net,strong=20").is_err());
+}
+
 /// The network hears once what another map looks like, before the first
 /// question about it, and every question says which map it is about.
 #[test]

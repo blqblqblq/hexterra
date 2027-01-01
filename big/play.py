@@ -45,6 +45,7 @@ a.add_argument("--exe", type=Path, default=Path(__file__).parent / "big.exe")
 a.add_argument("--share", type=float, default=0.5, help="of the card's time")
 a.add_argument("--positions", type=float, default=1.5e6, help="the training picks some of every game")
 a.add_argument("--openings", type=float, default=0.25)
+a.add_argument("--digs", type=float, default=0, help="with --lessons: share of the games in which someone must upgrade digging")
 a.add_argument("--again", type=float, default=0.15)
 a.add_argument("--look", type=int, default=3)
 a.add_argument("--sparse", type=int, default=1, help="judge and save only one move in so many, play the others after one look")
@@ -92,7 +93,7 @@ if o.trace:
 if o.human:
     cmd += ["--human", o.human, "--from-human", o.from_human]
 if o.lessons:
-    cmd += ["--lessons"]
+    cmd += ["--lessons"] + ["--digs", o.digs] * (o.digs > 0)
 if o.starts:
     cmd += ["--starts", o.starts]
 if o.taste:

@@ -9,6 +9,8 @@ pub mod arena;
 pub mod big;
 pub mod bot;
 pub mod dataset;
+pub mod deeper;
+pub mod digs;
 pub mod features;
 pub mod greedy;
 pub mod human;

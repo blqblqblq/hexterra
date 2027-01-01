@@ -30,6 +30,10 @@ button:disabled { opacity:.4; cursor:default; }
 .pair button.why:hover { opacity:1; }
 .group { margin-bottom:6px; }
 .group > span { display:block; color:var(--dim); font-size:12px; margin-bottom:3px; }
+#turn { display:flex; flex-wrap:wrap; gap:4px 10px; align-items:center; border:1px solid var(--line); border-left:12px solid; border-radius:6px; background:#28313a; padding:7px 10px; margin-bottom:8px; font-size:17px; }
+#turn[hidden] { display:none; }
+#turn .whose { margin-left:auto; font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:.04em; color:var(--dim); }
+#turn .own { color:var(--go); }
 #ask { font-size:16px; font-weight:600; margin-bottom:8px; }
 svg { width:100%; height:auto; display:block; user-select:none; }
 .hex { stroke:#0e1216; stroke-width:1.5; }
@@ -148,11 +152,21 @@ ul { margin:0; padding:0; list-style:none; }
 .offers .mine td { background:#3a3520; }
 .offers .show { background:none; border:0; padding:0; text-decoration:underline dotted; }
 .bids { max-height:230px; overflow:auto; margin:4px 0 0; padding-left:2.6em; }
+#copySeats.auction th:nth-child(n+3), #copySeats.auction td:nth-child(n+3) { display:none; }
 .bids .out { color:var(--dim); }
 .bids .fresh { border-left:3px solid var(--go); padding-left:6px; }
 dialog { background:var(--panel); color:var(--ink); border:1px solid var(--line); border-radius:10px; }
 dialog::backdrop { background:#000a; }
 dialog label { display:block; margin:10px 0; }
+dialog [hidden] { display:none; }
+#copy { border-top:1px solid var(--line); max-width:560px; }
+#copy h2 { margin-top:12px; }
+#copy td { text-align:left; }
+#copy th { text-align:left; }
+#copy label { margin:3px 0; }
+#copy .rounds label { display:flex; gap:8px; align-items:center; }
+#copy .rounds select { flex:1; min-width:0; }
+#wrong { color:#f2a08f; font-weight:600; max-width:560px; }
 select, input { font:inherit; background:#2a333d; color:var(--ink); border:1px solid #3e4a56; border-radius:5px; padding:3px 6px; }
 </style>
 </head>
@@ -182,8 +196,9 @@ select, input { font:inherit; background:#2a333d; color:var(--ink); border:1px s
 <header>
   <b>hexterra</b><span id="status"></span><span style="flex:1"></span>
   <label title="What the network of the bots thinks of the game and of your moves"><input type="checkbox" id="eval"> Show evaluation</label>
-  <label title="The bots wait before every turn until you press Next move"><input type="checkbox" id="pause"> Bots step by step</label>
-  <label id="persistentBox" hidden title="The bots share what they read, keep it during the game, and go on reading while you think. Show best move uses it too. Off: each decision starts anew, with only its own thinking time."><input type="checkbox" id="persistent"> Stronger opponents (persistent thinking)</label>
+  <label id="pauseBox" title="The bots wait before every turn until you press Next move"><input type="checkbox" id="pause"> Bots step by step</label>
+  <label id="persistentBox" hidden title="The bots share what they read, keep it during the game, and go on reading while you think. Show best move uses it too. Off: each decision starts anew, with only its own thinking time."><input type="checkbox" id="persistent"> <span id="persistentIs">Stronger opponents (persistent thinking)</span></label>
+  <label id="chaseBox" hidden title="Normally a bot plays for its lead over the average of its opponents. With this on, an opponent counts more the further ahead it is expected to end: with expected scores of 160, 150 and 120 they count for 57%, 35% and 8%. Show best move then plays for that too."><input type="checkbox" id="chase"> <span id="chaseIs">Bots mind the leader</span></label>
   <button id="undo">Undo my last move</button><button id="mark" title="Keep this moment, to come back to it as often as you like">Bookmark this turn</button><button id="restart" title="The same setup and seat again">Restart this game</button><button id="new">New game</button>
   <div id="marks" hidden></div>
 </header>
@@ -194,7 +209,7 @@ select, input { font:inherit; background:#2a333d; color:var(--ink); border:1px s
     <section><div id="table" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:18px"></div></section>
   </div>
   <div>
-    <section><div id="last" hidden></div><div id="ask" aria-live="polite"></div><div id="hint" hidden></div><div id="options"></div></section>
+    <section><div id="last" hidden></div><div id="turn" hidden></div><div id="ask" aria-live="polite"></div><div id="hint" hidden></div><div id="options"></div></section>
     <section id="auction" hidden><h2>Auction</h2><div id="offers"></div></section>
     <section id="forWhat" hidden><h2>The game you bid for</h2><div id="tilesInPlay"></div></section>
     <section id="newsBox"><h2>What happened since your turn</h2><div id="news"></div></section>
@@ -206,13 +221,28 @@ select, input { font:inherit; background:#2a333d; color:var(--ink); border:1px s
 </main>
 <dialog id="setup">
   <form method="dialog">
-    <h2>New game against three bots</h2>
-    <label title="In an auction, every faction comes with its seat in the turn order. Everyone starts with the points they bid: 40 at most, and less to take a faction from someone else. Whoever is outbid bids again.">Factions <select id="dealt"><option value="auction=1">Auction: each player picks one</option><option value="auction=2">Auction: four at random</option><option value="auction=3">Auction: at random, with one neighbouring pair</option><option value="auction=0">No auction: each player chooses</option><option value="auction=0&random=1">No auction: dealt at random</option></select></label>
-    <label><span id="seatIs">Your turn in the auction</span> <select id="seat"><option value="0">1 (starts)</option><option value="1">2</option><option value="2">3</option><option value="3">4</option><option value="random">Random</option></select></label>
+    <h2>New game</h2>
+    <label title="For a game that you play somewhere else, in this browser or at a table. You enter the moves of all four players here, and the bots only give advice."><input type="checkbox" id="mirror"> I enter all moves (mirror a game)</label>
+    <label class="bots" title="In an auction, every faction comes with its seat in the turn order. Everyone starts with the points they bid: 40 at most, and less to take a faction from someone else. Whoever is outbid bids again.">Factions <select id="dealt"><option value="auction=1">Auction: each player picks one</option><option value="auction=2">Auction: four at random</option><option value="auction=3">Auction: at random, with one neighbouring pair</option><option value="auction=0">No auction: each player chooses</option><option value="auction=0&random=1">No auction: dealt at random</option></select></label>
+    <label class="bots"><span id="seatIs">Your turn in the auction</span> <select id="seat"><option value="0">1 (starts)</option><option value="1">2</option><option value="2">3</option><option value="3">4</option><option value="random">Random</option></select></label>
     <label title="The bots learned to play on the original map. On the others they go by what holds anywhere: they play well, but their expected points are less exact.">Map <select id="map"></select></label>
-    <label title="3 more town tiles, a pass tile for shipping and a round tile for temples. Of the bots only small-tiles and those after it have learned these."><input type="checkbox" id="extra" checked> Extra tiles</label>
+    <label title="3 more town tiles, a pass tile for shipping and a round tile for temples. Of the bots only small-tiles and those after it have learned these."><input type="checkbox" id="extra" checked> <span id="extraIs">Extra tiles</span></label>
     <label title="Every faction can place one special landscape: a small building with a power of its own. Of the bots only small-tiles and those after it have learned these."><input type="checkbox" id="landscapes" checked> Special landscapes</label>
-    <label>Setup number (optional) <input id="seed" type="number" min="0" max="999999999" style="width:120px"></label>
+    <label class="bots">Setup number (optional) <input id="seed" type="number" min="0" max="999999999" style="width:120px"></label>
+    <div id="copy" hidden>
+      <label title="With an auction the bots also say what every seat is worth and what they would bid.">Auction <select id="copyAuction"><option value="0">None, or already over</option><option value="2">I enter the bids on the four factions below</option><option value="1">I enter who picks which faction, then the bids</option></select></label>
+      <label id="copyTurn">Your turn in the auction <select id="copyPlace"><option value="0">1 (starts)</option><option value="1">2</option><option value="2">3</option><option value="3">4</option></select></label>
+      <h2 id="copyWho">Players, in turn order</h2>
+      <table id="copySeats"></table>
+      <div class="extra" id="copyPoints">After an auction elsewhere, type in the points that everyone starts with.</div>
+      <h2>Round tiles</h2>
+      <div id="copyRounds" class="rounds"></div>
+      <h2>Pass tiles in the game: <span id="copyCount"></span></h2>
+      <div id="copyCards"></div>
+      <h2>Turn order of the next round</h2>
+      <label><select id="copyOrder"><option value="0">The order of passing</option><option value="1">Clockwise from whoever passes first</option></select></label>
+    </div>
+    <p id="wrong" role="alert" hidden></p>
     <div class="row"><button class="main" value="ok">Start</button><button value="cancel">Cancel</button></div>
   </form>
 </dialog>
@@ -294,10 +324,14 @@ const corners = (x, y, n, size, turn = 0) => Array.from({ length: n }, (_, k) =>
 /** Whether the auction still goes on: then the seats are not of anyone yet. */
 const auctioning = () => !!g.auction && g.auction.running;
 /** Someone in the auction, by their turn in it. A bot's number is its seat, so until it has one it gets a letter. */
-const bidder = p => p === g.auction.place ? "You" : auctioning() ? "Bot " + "ABC"[p < g.auction.place ? p : p - 1]
-  : "Bot " + (g.auction.held.findIndex(b => b[0] === p) + 1);
-const label = i => auctioning() ? "Seat " + (i + 1) : i === g.human ? "You" : "Bot " + (i + 1);
+const bidder = p => p === g.auction.place ? "You" : auctioning() ? g.mirror ? "Bidder " + (p + 1) : "Bot " + "ABC"[p < g.auction.place ? p : p - 1]
+  : (g.mirror ? "Player " : "Bot ") + (g.auction.held.findIndex(b => b[0] === p) + 1);
+const label = i => auctioning() ? "Seat " + (i + 1) : i === g.human ? "You" : (g.mirror ? "Player " : "Bot ") + (i + 1);
 const who = i => g.players[i].faction ? `${label(i)} (${g.players[i].faction})` : label(i);
+/** Whether the person says what happens now: always when they enter all moves. */
+const entering = () => !g.over && (!!g.mirror || g.mover === g.human);
+/** Whether it is about the person's own faction, and not one whose moves they only enter. */
+const own = () => !g.mirror || g.mover === g.human;
 const mover = () => auctioning() ? bidder(g.mover) : who(g.mover);
 const swatch = i => {
   const d = el("span", { className: "dot" });
@@ -309,7 +343,13 @@ async function call(path, method = "POST") {
   const r = await fetch(path, { method });
   if (!r.ok) throw new Error("server said " + r.status);
   const next = await r.json();
-  if (next.hexes) { g = next; picked = null; draw(); }
+  if (next.hexes) take(next);
+}
+function take(next) {
+  if (g && g.chase !== next.chase) forgetAdvice();
+  g = next;
+  picked = null;
+  draw();
 }
 async function choose(i) {
   if (busy) return;
@@ -327,9 +367,12 @@ function draw() {
 
 function drawStatus() {
   $("status").textContent = g.over ? "Game over" :
-    `${auctioning() ? "Auction" : g.round ? "Round " + g.round + " of 6" : "Setup"} · ${g.mover === g.human ? "your move" : mover() + (g.waits ? " is next" : " is thinking…")} · setup ${g.seed}`;
+    `${auctioning() ? "Auction" : g.round ? "Round " + g.round + " of 6" : "Setup"} · ${g.mirror ? auctioning() ? `enter what ${own() ? "you" : mover()} ${g.auction.bidding ? "bid" : "pick"}${own() ? "" : "s"}` : "enter the move of " + (own() ? "your own seat" : mover()) : g.mover === g.human ? "your move" : mover() + (g.waits ? " is next" : " is thinking…")} · setup ${g.seed}`;
   $("undo").disabled = !g.undo;
-  $("mark").disabled = g.over || g.mover !== g.human || g.bookmarks.some(b => b.here);
+  $("undo").textContent = g.mirror ? "Undo the last entry" : "Undo my last move";
+  $("pauseBox").hidden = !!g.mirror;
+  $("persistentIs").textContent = g.mirror ? "Persistent thinking, for better advice" : "Stronger opponents (persistent thinking)";
+  $("mark").disabled = !entering() || g.bookmarks.some(b => b.here);
   $("marks").hidden = !g.bookmarks.length;
   $("marks").replaceChildren(el("span", {}, "Go back to:"), ...g.bookmarks.map(b => el("span", { className: "pair" },
     el("button", { className: b.here ? "here" : "", disabled: b.here, title: b.here ? "You are here now" : "Put the board back to this moment; where you are now is kept too", onclick: () => call(`/back?id=${b.id}`).catch(lost) }, b.name),
@@ -337,6 +380,9 @@ function drawStatus() {
   $("pause").checked = g.paused;
   $("persistentBox").hidden = g.persistent === null;
   $("persistent").checked = !!g.persistent;
+  $("chaseBox").hidden = g.chase === null;
+  $("chase").checked = !!g.chase;
+  $("chaseIs").textContent = g.mirror ? "Advice minds the leader" : "Bots mind the leader";
 }
 
 // ---- the auction for the factions, before the game
@@ -351,10 +397,13 @@ function drawAuction() {
   wasAuction = now;
   if (!a) return;
   if (!now) { $("result").replaceChildren(offers(), bidList()); return; }
-  $("offers").replaceChildren(offers(), el("p", { className: "extra" }, a.bidding
+  const tip = g.mirror && a.advice;
+  $("offers").replaceChildren(offers(), ...(tip ? [el("p", {}, `In ${own() ? "your" : "their"} place the bot would bid `, el("b", {}, `${tip[1]} on ${g.players[tip[0]].faction}`), ` (seat ${tip[0] + 1}).`),
+    el("p", {}, "By its estimate all four are equally good at: ", ...a.ends.flatMap((e, k) => [k ? ", " : "", el("b", {}, String(Math.max(0, Math.round(40 - e + Math.min(...a.ends))))), ` ${g.players[k].faction}`]), "."),
+    el("p", { className: "extra" }, "“Expected” is how many points that seat ends with, by the bots' first look, if it is taken for the highest bid that is still possible. It is a rough estimate.")] : []), el("p", { className: "extra" }, a.bidding
     ? "A bid is the points that you start with: 40 at most, and less than whoever has the faction now. Whoever is outbid bids again. It ends when everyone has a faction."
     : "Everyone picks one faction to bid on. Its seat in the turn order is that of whoever picked it, but anyone can end up with it."),
-    ...(a.judges ? [] : [el("p", { className: "extra" }, "These bots have no network to judge factions with, so they only take what is free.")]), bidList());
+    ...(a.judges ? [] : [el("p", { className: "extra" }, "These bots have no network to judge factions with" + (g.mirror ? "." : ", so they only take what is free."))]), bidList());
   const order = $("offers").querySelector(".bids");
   if (order) order.scrollTop = order.scrollHeight;
   const map = g.maps.find(m => m[0] === g.map);
@@ -365,7 +414,7 @@ function drawAuction() {
 }
 /** The four factions: who has them for how many points, and room for a bid. */
 function offers() {
-  const a = g.auction, mine = a.bidding && g.mover === g.human, judged = showing() && a.ends;
+  const a = g.auction, mine = a.bidding && entering(), judged = (showing() || g.mirror) && a.ends;
   const row = k => {
     const held = a.held[k], most = a.most[k], p = g.players[k];
     const line = el("tr", { className: held && held[0] === a.place ? "mine" : "" });
@@ -376,13 +425,13 @@ function offers() {
     if (judged) line.append(el("td", { title: "The points that the bots' network expects at the end for " + (a.running ? "the next bid" : "this start") }, (a.ends[k] - 20 + (most ?? held[2])).toFixed(0)));
     if (!mine) return line;
     if (most === null) { line.append(el("td", { className: "extra" }, "can't go lower")); return line; }
-    const points = el("input", { type: "number", min: 0, max: most, value: most, ariaLabel: `Your bid on ${p.faction}, ${most} at most` });
+    const points = el("input", { type: "number", min: 0, max: most, value: most, ariaLabel: `${own() ? "Your bid" : "Bid"} on ${p.faction}, ${most} at most` });
     const go = () => bid(k, points);
     points.onkeydown = e => { if (e.key === "Enter") go(); };
     line.append(el("td", {}, points, " ", el("button", { className: "main", onclick: go }, "Bid")));
     return line;
   };
-  const heads = ["", "Faction", a.running ? "Now with" : "Went to", ...(judged ? ["Expected"] : []), ...(mine ? ["Your bid"] : [])];
+  const heads = ["", "Faction", a.running ? "Now with" : "Went to", ...(judged ? ["Expected"] : []), ...(mine ? [own() ? "Your bid" : "Their bid"] : [])];
   return el("table", { className: "offers" }, el("tr", {}, ...heads.map(t => el("th", {}, t))), ...[0, 1, 2, 3].map(row));
 }
 /** All bids in order. Those since the person's last one have a line next to them. */
@@ -403,13 +452,15 @@ async function bid(offer, box) {
 }
 
 /** In step-by-step mode: the latest turn of a bot, and the answers to it. */
-const latest = () => g.paused ? news.slice(news.findLastIndex(s => numbers.has(s))).filter(() => numbers.size) : [];
+const latest = () => g.paused && !g.mirror ? news.slice(news.findLastIndex(s => numbers.has(s))).filter(() => numbers.size) : [];
 function drawLast() {
   $("last").hidden = !latest().length;
   $("last").replaceChildren(...latest().filter(s => s.seat < 0 || words(s).some(t => t !== "end turn")).map(stepLine));
 }
 function nextMove() {
-  if (busy || !g || !g.waits) return;
+  if (busy || !g) return;
+  if (g.mirror) { const end = g.options.findIndex(o => o.text === "end turn"); if (end >= 0) choose(end); return; }
+  if (!g.waits) return;
   busy = true;
   call(`/next?v=${g.version}`).catch(lost).finally(() => { busy = false; });
 }
@@ -432,12 +483,12 @@ const isReply = t => /^(accept|decline) power$|^take 1 coin instead of power$|^s
 const words = s => g.log.slice(s.from, s.to).map(([, , t]) => t);
 let steps = [], news = [], numbers = new Map(), look = null;
 
-/** The steps, with the separate clicks of one of the person's turns as one. */
+/** The steps, with the separate clicks of one turn that the person entered as one. */
 function readSteps() {
   const out = [];
   g.steps.forEach((s, k) => {
     const last = out[out.length - 1], views = s.judged ? [s.judged] : [];
-    if (last && s.seat === g.human && last.seat === g.human) {
+    if (last && s.seat === last.seat && (g.mirror ? s.seat >= 0 && !words(last).includes("end turn") : s.seat === g.human)) {
       last.to = s.to;
       last.hexes = [...last.hexes, ...s.hexes];
       last.change = last.change.map((a, i) => { const b = s.change[i]; return a && b ? [a[0].map((x, j) => x + b[0][j]), a[1], b[2]] : a || b; });
@@ -531,7 +582,7 @@ const showing = () => $("eval").checked;
 const signed = x => (x < -0.05 ? "−" : x > 0.05 ? "+" : "±") + Math.abs(x).toFixed(1);
 const CLOSE = 0.5;
 function opinion([loss, best]) {
-  if (loss < CLOSE) return el("div", { className: "opinion" }, "The network likes your choice.");
+  if (loss < CLOSE) return el("div", { className: "opinion" }, g.mirror ? "The network likes this choice." : "The network likes your choice.");
   const main = best.filter(t => !/^(burn|convert)|^end turn$/.test(t));
   return el("div", { className: "opinion" }, "The network liked this better, by ", el("b", {}, loss.toFixed(1)), " points: ", ...main.map((t, k) => el("span", {}, k ? ", then " : "", rich(t))));
 }
@@ -541,6 +592,14 @@ const lineColor = i => g.players[i].color === 2 ? "#8f8bb5" : COLORS[g.players[i
 // ---- advice, only when asked for
 
 let hint = null;
+/** What the bots compare moves by: the usual lead, or the one in which the leader counts most. */
+const goal = a => g.chase ? a.worth : a.lead;
+const goalName = () => g.chase ? "Expected lead at the end, with the leader counted most, " : "Expected lead at the end ";
+/** Advice for another goal, or read in another way, says nothing any more. */
+function forgetAdvice() {
+  hint = null;
+  answers = { version: null, list: new Map() };
+}
 /** The moves of an option in words: what to convert first, then the rest. */
 function inWords(moves) {
   const first = new Map(), rest = [];
@@ -565,7 +624,7 @@ async function askHint(method, i) {
     const news = !hint || hint.done !== next.done || hint.asked !== next.asked || JSON.stringify(hint.best) !== JSON.stringify(next.best);
     hint = next;
     if (answers.version !== version) answers = { version, list: new Map() };
-    if (hint.asked && hint.best.length && hint.best[0].lines >= 200) answers.list.set(hint.asked, hint.best[0].lead);
+    if (hint.asked && hint.best.length && hint.best[0].lines >= 200) answers.list.set(hint.asked, goal(hint.best[0]));
     drawHint();
     if (i !== undefined) $("hint").scrollIntoView({ block: "nearest" });
     if (news) drawBoard();
@@ -573,24 +632,24 @@ async function askHint(method, i) {
 }
 function drawHint() {
   const box = $("hint");
-  box.hidden = !g.hints || g.over || g.mover !== g.human;
+  box.hidden = !g.hints || !entering();
   if (box.hidden) return;
-  const showBest = () => el("button", { onclick: () => askHint("POST"), title: "The bots' network thinks about your move, for a minute at most" }, "Show best move");
+  const showBest = () => el("button", { onclick: () => askHint("POST"), title: `The bots' network thinks about ${own() ? "your" : "this"} move, for a minute at most` }, "Show best move" + (own() ? "" : " for " + mover()));
   if (!hint) {
-    if (!box.querySelector("button")) box.replaceChildren(showBest(), ...(g.asks ? [el("div", { className: "extra" }, "Or press ? next to a move to hear what the bots think of it.")] : []));
+    if (g.mirror || !box.querySelector("button")) box.replaceChildren(showBest(), ...(g.asks ? [el("div", { className: "extra" }, "Or press ? next to a move to hear what the bots think of it.")] : []));
     return;
   }
   if (hint.asked) { drawAnswer(box, showBest()); return; }
-  const [top, ...others] = hint.best, lead = a => el("span", { className: "lead" }, signed(a.lead));
-  others.sort((a, b) => b.lead - a.lead);
+  const [top, ...others] = hint.best, lead = a => el("span", { className: "lead" }, signed(goal(a)));
+  others.sort((a, b) => goal(b) - goal(a));
   const state = hint.done ? "Best move found" : `Thinking… ${Math.min(hint.seconds, hint.most)} of at most ${hint.most} seconds`;
   box.replaceChildren(el("div", { className: "extra" }, state));
   box.lastChild.setAttribute("role", "status");
   if (!top) return;
   box.append(el("div", { className: "best" }, hint.done ? "" : "So far: ", ...inWords(top.moves)));
-  if (others.length || hint.best[0].lines) box.append(el("div", { className: "extra" }, "Expected lead at the end ", lead(top), `, with ${Math.round(top.own)} points for you`));
-  if (!others.length) { box.append(el("div", { className: "extra" }, "It is your only option.")); return; }
-  box.append(el("details", { open: open.others, ontoggle: e => { open.others = e.target.open; } }, el("summary", {}, hint.done && top.lead - others[0].lead < 1 ? "Next best (too close to call)" : "Next best"),
+  if (others.length || hint.best[0].lines) box.append(el("div", { className: "extra" }, goalName(), lead(top), `, with ${Math.round(top.own)} points for ${own() ? "you" : mover()}`));
+  if (!others.length) { box.append(el("div", { className: "extra" }, `It is ${own() ? "your" : "the"} only option.`)); return; }
+  box.append(el("details", { open: open.others, ontoggle: e => { open.others = e.target.open; } }, el("summary", {}, hint.done && goal(top) - goal(others[0]) < 1 ? "Next best (too close to call)" : "Next best"),
     ...others.map(a => el("div", { className: "other" }, lead(a), el("div", {}, ...inWords(a.moves))))));
 }
 /** What the bots think of the move that was asked about. */
@@ -599,16 +658,16 @@ function drawAnswer(box, showBest) {
   const state = hint.done ? "What the bots think of" : `Thinking… ${Math.min(hint.seconds, hint.most)} of at most ${hint.most} seconds`;
   box.replaceChildren(el("div", { className: "extra" }, state), el("div", { className: "best" }, big(hint.asked)));
   box.firstChild.setAttribute("role", "status");
-  const own = hint.best.find(a => a.asked) || hint.best[0], others = hint.best.filter(a => a !== own && !a.asked).sort((a, b) => b.lead - a.lead);
-  if (own) {
-    box.append(el("div", { className: "extra" }, "Expected lead at the end ", lead(own.lead), `, with ${Math.round(own.own)} points for you`));
+  const it = hint.best.find(a => a.asked) || hint.best[0], others = hint.best.filter(a => a !== it && !a.asked).sort((a, b) => goal(b) - goal(a));
+  if (it) {
+    box.append(el("div", { className: "extra" }, goalName(), lead(goal(it)), `, with ${Math.round(it.own)} points for ${own() ? "you" : mover()}`));
     if (others.length) {
-      const gap = own.lead - others[0].lead, size = Math.abs(gap).toFixed(1);
-      box.append(el("div", {}, own.lines < 200 ? "Hardly looked at yet." : Math.abs(gap) < 1 ? "About as good as the best other move (too close to call)." : gap > 0 ? `Better than the best other move by ${size} points.` : `Worse than the best other move by ${size} points.`));
+      const gap = goal(it) - goal(others[0]), size = Math.abs(gap).toFixed(1);
+      box.append(el("div", {}, it.lines < 200 ? "Hardly looked at yet." : Math.abs(gap) < 1 ? "About as good as the best other move (too close to call)." : gap > 0 ? `Better than the best other move by ${size} points.` : `Worse than the best other move by ${size} points.`));
     }
     box.append(el("details", { open: open.others, ontoggle: e => { open.others = e.target.open; } }, el("summary", {}, "Compared with"),
-      ...others.map(a => el("div", { className: "other" }, lead(a.lead), el("div", {}, ...inWords(a.moves)))),
-      el("div", { className: "extra" }, "The asked move in full: ", ...inWords(own.moves))));
+      ...others.map(a => el("div", { className: "other" }, lead(goal(a)), el("div", {}, ...inWords(a.moves)))),
+      el("div", { className: "extra" }, "The asked move in full: ", ...inWords(it.moves))));
   }
   const before = [...answers.list].filter(([t]) => t !== hint.asked);
   if (answers.version === g.version && before.length) box.append(el("div", { className: "extra" }, "Asked before"), ...before.map(([t, x]) => el("div", { className: "other" }, lead(x), el("div", {}, big(t)))));
@@ -625,7 +684,7 @@ function drawOutlook() {
   const table = el("table", { className: "outlook" }, el("tr", {}, ...["Player", "Points now", "Expected at the end", "Expected lead"].map(t => el("th", {}, t))),
     ...rank.map(i => el("tr", {}, el("td", {}, token(i), " ", label(i)), el("td", {}, String(g.players[i].vp)), el("td", {}, now[i][0].toFixed(0)), el("td", {}, el("b", {}, signed(now[i][1]))))));
   box.replaceChildren(table, graph(seen));
-  const misses = steps.flatMap(s => s.views.filter(v => v[0] >= CLOSE).map(v => [v, s])).sort((a, b) => b[0][0] - a[0][0]).slice(0, 3);
+  const misses = steps.filter(s => s.seat === g.human).flatMap(s => s.views.filter(v => v[0] >= CLOSE).map(v => [v, s])).sort((a, b) => b[0][0] - a[0][0]).slice(0, 3);
   if (misses.length) box.append(el("details", { open: g.over }, el("summary", {}, "Your choices it liked least"), ...misses.map(([v, s]) =>
     el("div", { style: "margin-top:6px" }, el("span", { className: "now" }, s.round ? `Round ${s.round}: ` : "Setup: "), "you ", ...words(s).filter(t => !/^(burn|convert)|^end turn$/.test(t)).map((t, k) => el("span", {}, k ? ", then " : "", rich(past(t)))), opinion(v)))));
   box.append(el("div", { className: "extra", style: "margin-top:6px" }, "A quick look without reading ahead, so it can be wrong. The bots do read ahead before they move."));
@@ -780,7 +839,7 @@ function drawBoard() {
     }
     b.append(cell);
   });
-  if (hint && hint.best.length && g.mover === g.human) hint.best[0].hexes.forEach(h => {
+  if (hint && hint.best.length && entering()) hint.best[0].hexes.forEach(h => {
     const [x, y] = center(g.hexes[h]);
     b.append(svg("polygon", { points: corners(x, y, 6, R - 4), class: "advice" }));
   });
@@ -819,9 +878,27 @@ function button(i, main) {
   return el("span", { className: "pair" }, b, why);
 }
 
+/** In a game played elsewhere: whose decision is being entered. */
+function drawTurn() {
+  const box = $("turn");
+  box.hidden = !g.mirror || g.over;
+  if (box.hidden) return;
+  const whose = el("span", { className: "whose" + (own() ? " own" : "") }, auctioning() ? own() ? "You" : "Another player" : own() ? "Your own seat" : "Another player");
+  if (auctioning()) {
+    box.style.borderLeftColor = "";
+    box.replaceChildren(el("span", {}, `Enter the ${g.auction.bidding ? "bid" : "faction"} of `, el("b", {}, own() ? "yourself" : mover()), ` (turn ${g.mover + 1} in the auction)`), whose);
+    return;
+  }
+  const p = g.players[g.mover];
+  box.style.borderLeftColor = COLORS[p.color];
+  box.replaceChildren(token(g.mover), el("span", {}, "Enter for ", el("b", {}, p.faction), ` (${TERRAIN[p.color]}, seat ${g.mover + 1})`),
+    whose);
+}
+
 function drawOptions() {
   const box = $("options");
   box.replaceChildren();
+  drawTurn();
   if (g.over) {
     const best = Math.max(...g.players.map(p => p.vp));
     $("ask").textContent = g.players[g.human].vp === best ? "You win!" : "Game over";
@@ -833,13 +910,13 @@ function drawOptions() {
       el("div", { className: "extra" }, "Or press N. Untick “Bots step by step” above to let them play on."));
     return;
   }
-  if (g.mover !== g.human) { $("ask").textContent = `${mover()} is ${!auctioning() ? "thinking" : g.auction.bidding ? "bidding" : "picking a faction"}…`; return; }
-  $("ask").replaceChildren(rich(g.question));
+  if (!entering()) { $("ask").textContent = `${mover()} is ${!auctioning() ? "thinking" : g.auction.bidding ? "bidding" : "picking a faction"}…`; return; }
+  $("ask").replaceChildren(rich(g.mirror && g.question === "Your turn" ? `What did ${own() ? "you" : "they"} do?` : g.question));
   const all = g.options.map((o, i) => i);
   if (picked !== null) {
     const here = all.filter(i => g.options[i].at.includes(picked));
     // Terraforming to your own colour first; the other colours are rarely wanted.
-    const mine = TERRAIN[g.players[g.human].color];
+    const mine = TERRAIN[g.players[g.mover].color];
     const rare = i => /^transform/.test(g.options[i].text) && !g.options[i].text.includes("to " + mine);
     box.append(el("div", { className: "group" }, el("span", {}, "On " + hexName(g.hexes[picked])),
       el("div", { className: "row" }, ...here.filter(i => !rare(i)).map(i => button(i)))));
@@ -854,6 +931,7 @@ function drawOptions() {
     const group = el("div", { className: "group" });
     if (title) group.append(el("span", {}, title));
     group.append(el("div", { className: "row" }, ...mine.map(i => button(i, kind === "end" && g.options[i].text === "end turn"))));
+    if (g.mirror && mine.some(i => g.options[i].text === "end turn")) group.append(el("div", { className: "extra" }, "Or press N to end the turn."));
     box.append(group);
   }
 }
@@ -1035,7 +1113,7 @@ function drawTable() {
     ["coin", "Coin"], ["worker", "Worker"], ["priest", "Priest"], ["power", "Power"], ["vp", "Victory point"], ["spade", "Spade, digging"], ["ship", "Shipping"], ["bridge", "Bridge"],
     ["fire", "Fire"], ["water", "Water"], ["earth", "Earth"], ["air", "Air"], ["cult", "Any cult"]];
   const tile = (cls, what, ...state) => el("div", { className: "tile " + cls }, el("div", { className: "what" }, what), el("div", { className: "state" }, ...state));
-  const mine = g.mover === g.human && !g.over;
+  const mine = entering();
   const power = g.powerNames.map((n, a) => {
     const text = `power ${g.powerCost[a]}: ${n}`, name = rich(`${g.powerCost[a]} power → ${n}`);
     if (g.powerUsed >> a & 1) {
@@ -1072,6 +1150,7 @@ $("eval").onchange = () => {
 $("undo").onclick = () => call("/undo").catch(lost);
 $("mark").onclick = () => call(`/bookmark?v=${g.version}`).catch(lost);
 $("pause").onchange = () => call(`/pause?on=${$("pause").checked ? 1 : 0}`).catch(lost);
+$("chase").onchange = () => call(`/chase?on=${$("chase").checked ? 1 : 0}`).catch(lost);
 $("persistent").onchange = () => call(`/persistent?on=${$("persistent").checked ? 1 : 0}`).catch(lost);
 document.addEventListener("keydown", e => {
   if (e.key.toLowerCase() !== "n" || e.repeat || e.ctrlKey || e.metaKey || e.altKey || document.querySelector("dialog[open]")) return;
@@ -1082,16 +1161,91 @@ const restart = () => call("/restart").catch(lost);
 // Nothing to lose before your first move or after the end.
 $("restart").onclick = () => g && g.undo && !g.over ? $("again").showModal() : restart();
 $("again").querySelector("form").onsubmit = e => { if (e.submitter.value === "ok") restart(); };
+
+// ---- the form for a new game
+
+/** Shows what belongs to a game against bots, or to one that is played elsewhere. */
+function formKind() {
+  const copy = $("mirror").checked;
+  document.querySelectorAll("#setup .bots").forEach(e => { e.hidden = copy; });
+  $("copy").hidden = !copy;
+  $("extraIs").textContent = copy ? "Extra town tiles" : "Extra tiles";
+  if (copy) $("extraIs").title = "3 more kinds of town tile. The extra pass tile and round tile are in the lists below.";
+  else $("extraIs").removeAttribute("title");
+  $("wrong").hidden = true;
+}
+/** Fills in how the game elsewhere begins: as the one on the board, or else at random. */
+async function fillCopy() {
+  const r = await fetch("/deal");
+  if (!r.ok) throw new Error("server said " + r.status);
+  const all = await r.json(), from = g.mirror || all.deal;
+  const choice = (names, value, label) => {
+    const s = el("select", { ariaLabel: label }, ...names.map((n, k) => el("option", { value: k }, n)));
+    s.value = value;
+    return s;
+  };
+  $("copySeats").replaceChildren(el("tr", {}, ...["Seat", "Faction", "Starts with", "This is you"].map(t => el("th", {}, t))), ...from.factions.map((f, k) => el("tr", {}, el("td", {}, String(k + 1)),
+    el("td", {}, choice(all.factions.map(([n, c]) => `${n} (${TERRAIN[c]})`), f, `Faction of seat ${k + 1}`)),
+    el("td", {}, el("input", { className: "points", inputMode: "numeric", value: from.points[k], style: "width:60px", ariaLabel: `Points of seat ${k + 1}` }), " points"),
+    el("td", {}, el("input", { type: "radio", name: "own", value: k, checked: k === (g.mirror ? g.human : 0), ariaLabel: `You are seat ${k + 1}` })))));
+  $("copyRounds").replaceChildren(...from.rounds.map((t, k) => el("label", {}, String(k + 1), choice(all.rounds, t, `Tile of round ${k + 1}`))));
+  $("copyCards").replaceChildren(...all.cards.map((n, k) => el("label", {}, el("input", { type: "checkbox", value: k, checked: from.cards.includes(k), onchange: countCards }), ` ${k + 1}. `, rich(n))));
+  $("copyOrder").value = g.mirror && !g.passOrder ? 1 : 0;
+  $("copyAuction").value = g.mirror && g.auction ? g.auction.dealt === "pick" ? 1 : 2 : 0;
+  $("copyPlace").value = g.mirror && g.auction ? g.auction.place : 0;
+  copyKind();
+  countCards();
+}
+/** With an auction nobody has a seat or points yet, and perhaps no faction either. */
+function copyKind() {
+  const how = $("copyAuction").value;
+  $("copyTurn").hidden = how === "0";
+  $("copyPoints").hidden = how !== "0";
+  $("copyWho").hidden = $("copySeats").hidden = how === "1";
+  $("copyWho").textContent = how === "0" ? "Players, in turn order" : "Factions on offer, in turn order";
+  $("copySeats").className = how === "0" ? "" : "auction";
+}
+$("copyAuction").onchange = copyKind;
+const copied = what => [...document.querySelectorAll("#copy " + what)].map(e => e.value).join(",");
+const countCards = () => { $("copyCount").textContent = `${document.querySelectorAll("#copyCards input:checked").length} of 7`; };
+const boxes = () => `extra=${$("extra").checked ? 1 : 0}&landscapes=${$("landscapes").checked ? 1 : 0}&map=${$("map").value || 0}`;
+/** Begins a game played elsewhere, unless the server says what is wrong with it. */
+async function startCopy() {
+  const how = $("copyAuction").value, bids = how !== "0";
+  const r = await fetch(`/new?mirror=1&auction=${how}&seat=${bids ? $("copyPlace").value : copied("[name=own]:checked")}&${boxes()}&clockwise=${$("copyOrder").value}&factions=${copied("#copySeats select")}` +
+    `&points=${bids ? "20,20,20,20" : copied(".points")}&rounds=${copied("#copyRounds select")}&cards=${copied("#copyCards input:checked")}`, { method: "POST" });
+  const next = await r.json();
+  $("wrong").hidden = !next.error;
+  $("wrong").textContent = next.error || "";
+  if (next.error) return;
+  $("setup").close("copied");
+  take(next);
+}
+// Sites for playing online hardly ever have the special landscapes.
+$("mirror").onchange = () => { $("landscapes").checked = !$("mirror").checked; formKind(); };
+$("setup").querySelector("form").onsubmit = e => {
+  if (!$("mirror").checked || e.submitter.value !== "ok") return;
+  e.preventDefault();
+  startCopy().catch(lost);
+};
 $("new").onclick = () => {
   if (g) { $("map").replaceChildren(...g.maps.map(([, name], k) => el("option", { value: k }, name))); $("map").value = g.maps.findIndex(m => m[0] === g.map); }
-  $("extra").checked = $("landscapes").checked = true; $("setup").returnValue = ""; $("setup").showModal();
+  // After a game from elsewhere the form begins with that one, to correct it.
+  const copy = !!g && !!g.mirror;
+  $("mirror").checked = copy;
+  $("extra").checked = copy ? g.extraTiles : true;
+  $("landscapes").checked = copy ? g.landscapes : true;
+  formKind();
+  if (g) fillCopy().catch(lost);
+  $("setup").returnValue = ""; $("setup").showModal();
 };
 $("setup").onclose = () => {
   if ($("setup").returnValue !== "ok") return;
   const seed = $("seed").value;
   const seat = $("seat").value === "random" ? Math.floor(Math.random() * 4) : $("seat").value;
-  call(`/new?seat=${seat}&${$("dealt").value}&extra=${$("extra").checked ? 1 : 0}&landscapes=${$("landscapes").checked ? 1 : 0}&map=${$("map").value || 0}${seed ? "&seed=" + seed : ""}`).catch(lost);
+  call(`/new?seat=${seat}&${$("dealt").value}&${boxes()}${seed ? "&seed=" + seed : ""}`).catch(lost);
 };
+
 (async function poll() {
   try {
     if (g && hint && !hint.done && hint.version === g.version) await askHint("GET");

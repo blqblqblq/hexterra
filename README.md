@@ -95,6 +95,11 @@ shows you that too.
 click, as often as you like, to try something else; the place you left is kept too. Bookmarks
 last until you stop the program.
 
+Tick "Bots mind the leader" and an opponent counts more the further ahead it is expected to
+end, instead of all three equally. The bots then rather avoid what helps the strongest
+player, and "Show best move" goes by it too. Only with a big network. In quick matches it
+did not win more often; with reading ahead it is not tested yet.
+
 Tick "Bots step by step" to make the bots wait before each of their turns until
 you press "Next move" (or N). "Restart this game" starts over with the same
 setup and seat.
@@ -105,6 +110,26 @@ powers and which special actions are left. "Show evaluation" adds what the bots'
 network expects, and what it would have preferred to each of your choices.
 "Show best move" compares your options by reading ahead from each of them, for
 a minute at most (`--hint 30` for half of that).
+
+### Advice for a game that you play elsewhere
+
+The board can also follow a game of four with the base factions that you play on a
+site or at a table, if the others there are fine with a bot's advice:
+
+1. "New game", and tick "I enter all moves (mirror a game)".
+2. Copy the start: map, factions in turn order, which seat is yours, the points
+   everyone starts with, the six round tiles, the seven pass tiles and the rule for the
+   turn order. If that can't be, the form says why.
+   If the auction for the factions is still to come, choose that you enter it too: then the page
+   also says what every seat is worth by the bots' estimate, and what they would bid.
+3. Enter every decision of all four players, in the order of the game; above the options is
+   whose it is, also when someone may take power from a neighbour. N ends a turn.
+4. "Show best move" and, with a big network, the ? next to an option work for whoever is to decide, and "Show
+   evaluation" for everyone. The bots never move by themselves.
+5. "Undo the last entry" takes back one click at a time, of any player.
+
+To keep such a game, save what http://localhost:7878/state says in a file; `--game FILE`
+opens it again. That works for games against bots too.
 
 ## Small networks, on the processor
 

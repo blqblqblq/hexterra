@@ -7,6 +7,7 @@ The number that starts a question also has the number of the map. With no
 positions it is about a map that is new: its layout follows, and the network is
 adapted to it."""
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -17,6 +18,7 @@ from boards import SLOTS, Atlas, widen
 from model import GROW, SCALE, Layout
 from train import LOOK, Scorer, amp, load, look, scored
 
+PART = 512  # positions judged at once when there are thousands
 MAP = 26  # where the number of the map starts, as `MAP_SHIFT` in `src/ai/big.rs`
 
 
@@ -33,6 +35,9 @@ def main():
     if anywhere:
         net.slots = SLOTS
         net.one_map = True  # every question is about one map
+    if share := os.environ.get("CARD"):  # at most this share of the card's memory
+        torch.cuda.set_per_process_memory_fraction(float(share))
+    judge = {}  # the same for judging
     quick = {}  # a `Scorer` per map, for questions about thousands of positions
     maps = {0: (original, net)}
     filled = lambda x, layout: widen(x, layout.input, layout.lands, getattr(layout, "place", 0)) if anywhere else x
@@ -66,8 +71,15 @@ def main():
         raw = bytearray(read.read(n * layout.input))
         x = torch.frombuffer(raw, dtype=torch.uint8).view(-1, layout.input).cuda()
         x = filled(x, layout)
-        with amp():
-            grow = torch.cat([net(part)[..., GROW] for part in x.split(2048)])
+        if n >= 2 * PART:  # compiled, for which all parts must have one size
+            if which not in judge:
+                judge[which] = torch.compile(net)
+            x = torch.cat([x, x[:1].expand(-n % PART, -1)])
+            with amp():
+                grow = torch.cat([judge[which](part)[..., GROW].clone() for part in x.split(PART)])[:n]
+        else:
+            with amp():
+                grow = torch.cat([net(part)[..., GROW] for part in x.split(2048)])
         write.write((grow * SCALE).float().cpu().numpy().tobytes())
         write.flush()
 

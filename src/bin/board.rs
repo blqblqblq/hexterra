@@ -1,11 +1,11 @@
-//! A board in the browser: one person against three bots.
+//! A board in the browser: one person against three bots, or a game played
+//! elsewhere, of which the person enters everyone's moves (`Mirror`).
 //!
 //! Serves a single page and a few JSON endpoints on this computer only. A
 //! background thread plays the bots, so the page stays responsive.
 
 use hexterra::ai::big::Big;
 use hexterra::ai::bot::{margin, Bot, Thinker};
-use hexterra::ai::net::OUT;
 use hexterra::ai::plan::{by_converting, is_about, plans};
 use hexterra::ai::search::{advise, pick, Advice, Budget, Memory};
 use hexterra::auction::{Auction, Bid, Dealt, TABLE};
@@ -20,6 +20,9 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const PAGE: &str = include_str!("board.html");
+/// How much the leader counts in `Game::chase`, as `Taste::strong`. Lower numbers won
+/// less often against the usual goal (`nets/results/goals-small3.txt`).
+const CHASE: f32 = 20.0;
 const USAGE: &str = "\
 board [options]        play in the browser against three bots
   --bot NAME           `greedy` (default) or a trained network's file; for a big
@@ -128,6 +131,97 @@ struct Setup {
     map: u32,
     /// The rule for the second spade of games saved before 30 December 2026.
     loose: bool,
+    /// For a game played elsewhere, in which the bots only give advice. With an
+    /// auction the person enters the bids too.
+    mirror: Option<Mirror>,
+}
+
+/// How a game that is played elsewhere begins. The person enters all its moves.
+#[derive(Clone, Copy, PartialEq, Debug)]
+struct Mirror {
+    /// In seat order, as are the points they start with. With an auction those
+    /// points do not count, nor do the factions if everyone picks one.
+    factions: [u8; TABLE],
+    points: [i16; TABLE],
+    /// The round tiles in order.
+    rounds: [u8; ROUNDS as usize],
+    /// The bonus cards in the game, one bit each.
+    cards: u16,
+}
+impl Mirror {
+    /// From lists of numbers by name, as `numbers_of` finds them. Says what is wrong
+    /// if no game can begin like that.
+    fn read(part: impl Fn(&str) -> Option<Vec<i16>>) -> Result<Mirror, String> {
+        let get =
+            |key: &str| part(key).ok_or(format!("The {key} are missing, or not all numbers."));
+        let factions: [i16; TABLE] =
+            get("factions")?.try_into().map_err(|_| "Four factions are needed.")?;
+        if factions.iter().any(|f| !(0..FACTION_COUNT as i16).contains(f)) {
+            return Err("There is no such faction.".into());
+        }
+        let factions = factions.map(|f| f as u8);
+        let def = |k: usize| &FACTIONS[factions[k] as usize];
+        for (a, b) in (0..TABLE).flat_map(|b| (0..b).map(move |a| (a, b))) {
+            if def(a).color == def(b).color {
+                let (one, other) = (def(a).name, def(b).name);
+                let who = match one == other {
+                    true => format!("Seats {} and {} both have {one}", a + 1, b + 1),
+                    false => {
+                        format!("{one} and {other} are both {}", COLOR_NAMES[def(a).color as usize])
+                    }
+                };
+                return Err(format!("{who}. Every player needs another colour."));
+            }
+        }
+        let points: [i16; TABLE] =
+            get("points")?.try_into().map_err(|_| "Four players need points to start with.")?;
+        if points.iter().any(|p| !(0..=100).contains(p)) {
+            return Err("Players start with 0 to 100 points.".into());
+        }
+        let rounds: [i16; ROUNDS as usize] =
+            get("rounds")?.try_into().map_err(|_| "Six round tiles are needed.")?;
+        if rounds.iter().any(|t| !(0..SCORING.len() as i16).contains(t)) {
+            return Err("There is no such round tile.".into());
+        }
+        let rounds = rounds.map(|t| t as u8);
+        let name = |t: u8| SCORING[t as usize].name;
+        for (a, b) in (0..rounds.len()).flat_map(|b| (0..b).map(move |a| (a, b))) {
+            if rounds[a] == rounds[b] {
+                let (a, b, tile) = (a + 1, b + 1, name(rounds[a]));
+                return Err(format!("Rounds {a} and {b} have the same tile: {tile}."));
+            }
+        }
+        if rounds[4] == 0 || rounds[5] == 0 {
+            return Err(format!("This tile can't be in round 5 or 6: {}.", name(0)));
+        }
+        let list = get("cards")?;
+        if list.iter().any(|c| !(0..BONUS_COUNT as i16).contains(c)) {
+            return Err("There is no such pass tile.".into());
+        }
+        let cards = list.iter().fold(0u16, |all, c| all | 1 << c);
+        let (n, most) = (cards.count_ones() as usize, TABLE + 3);
+        if n != most {
+            return Err(format!("With four players {most} pass tiles are in the game, not {n}."));
+        }
+        Ok(Mirror { factions, points, rounds, cards })
+    }
+    /// How a game begins that has not begun yet.
+    fn of(s: &State) -> Mirror {
+        Mirror {
+            factions: std::array::from_fn(|i| s.players()[i].faction),
+            points: std::array::from_fn(|i| s.players()[i].vp),
+            rounds: s.scoring,
+            cards: s.bonus_free,
+        }
+    }
+    /// What `read` can read.
+    fn describe(&self) -> String {
+        let cards: Vec<u8> = Bits(self.cards as Mask).collect();
+        let Mirror { factions, points, rounds, .. } = self;
+        format!(
+            "{{\"factions\":{factions:?},\"points\":{points:?},\"rounds\":{rounds:?},\"cards\":{cards:?}}}"
+        )
+    }
 }
 
 /// A turn of the person to go back to, with the whole game up to there.
@@ -171,6 +265,8 @@ struct Game {
     /// The bots share what they read, keep it, and read on while the person
     /// thinks.
     persistent: bool,
+    /// The bots, and the advice, mind the strongest opponent most.
+    chase: bool,
     /// These also stay when a new game begins.
     bookmarks: Vec<Bookmark>,
 }
@@ -207,9 +303,9 @@ impl Shared {
     /// option, it is about that one, compared with the best others.
     fn give_hint(self: &Arc<Self>, version: u64, option: Option<usize>) {
         let game = self.game.lock().unwrap();
-        let (s, seat) = (game.state, game.human);
-        let Some(net) = game.net.clone() else { return };
-        if version != game.version || game.in_auction() || s.is_over() || s.to_move() != seat {
+        let s = game.state;
+        let Some(net) = game.net.clone().map(|net| game.aimed(net)) else { return };
+        if version != game.version || game.in_auction() || !game.enters() {
             return;
         }
         let (mut asked, mut most) = (vec![], self.hint_time);
@@ -293,10 +389,11 @@ impl Shared {
             let hexes = a.plan.moves().iter().flat_map(|&m| place_of(map, m).1);
             let hexes = hexes.fold(0, |a: Mask, h| a | 1 << h);
             format!(
-                "{{\"moves\":{},\"hexes\":{},\"lead\":{:.1},\"own\":{:.1},\"lines\":{},\"asked\":{}}}",
+                "{{\"moves\":{},\"hexes\":{},\"lead\":{:.1},\"worth\":{:.1},\"own\":{:.1},\"lines\":{},\"asked\":{}}}",
                 list(a.plan.moves(), |m| text(&m.on(map).to_string())),
                 list(Bits(hexes), |h| h.to_string()),
                 a.value.lead,
+                a.value.worth,
                 a.value.own,
                 a.lines,
                 is_about(a.plan.moves(), &h.asked)
@@ -321,20 +418,36 @@ impl Game {
             None if setup.choose => Dealt::Picked,
             None => Dealt::Random,
         };
-        let factions = dealt.factions(&mut rng);
+        let mut factions = dealt.factions(&mut rng);
+        if let Some(m) = setup.mirror.filter(|_| setup.auction != Some(Dealt::Picked)) {
+            factions = m.factions.to_vec();
+        }
         let auction = setup.auction.map(|_| Auction::new(factions.clone()));
+        let mut extra = if setup.extra { Extra::ALL } else { Extra::default() };
+        if let Some(m) = &setup.mirror {
+            // Elsewhere these may be in play without the extra town tiles.
+            extra.card |= m.cards >> BONUS_SHIP_VP & 1 == 1;
+            extra.round |= m.rounds.iter().any(|&t| t as usize >= BASE_SCORING);
+        }
         let cfg = Config {
             factions,
             pass_order: !setup.clockwise,
-            extra: if setup.extra { Extra::ALL } else { Extra::default() },
+            extra,
             landscapes: setup.landscapes,
             map: setup.map,
             loose_spades: setup.loose,
             ..Config::new(TABLE)
         };
+        let mut state = State::new(&cfg, &mut rng);
+        if let Some(m) = &setup.mirror {
+            (state.scoring, state.bonus_free) = (m.rounds, m.cards);
+            if auction.is_none() {
+                state.start_with(&m.points);
+            }
+        }
         Game {
             setup,
-            state: State::new(&cfg, &mut rng),
+            state,
             human: setup.place,
             auction,
             ends: None,
@@ -347,18 +460,29 @@ impl Game {
             paused: false,
             go: false,
             persistent: false,
+            chase: false,
             bookmarks: vec![],
         }
     }
     /// Keeps the game as it is now, to go back to.
     fn bookmark(&mut self, left: bool) {
-        let (round, me) = (self.state.round, self.human);
+        let (round, mirror) = (self.state.round, self.setup.mirror.is_some());
+        let me = if mirror { self.state.to_move() } else { self.human };
         let mine = |e: &&Entry| e.seat == me && e.round == round && e.text == "end turn";
         let mut name = match round {
             _ if self.state.is_over() => "End of the game".into(),
             _ if self.in_auction() => "Auction".into(),
             0 => "Setup".into(),
-            _ => format!("Round {round}, turn {}", self.log.iter().filter(mine).count() + 1),
+            _ => {
+                let turn = self.log.iter().filter(mine).count() + 1;
+                match mirror {
+                    true => format!(
+                        "Round {round}, {} turn {turn}",
+                        self.state.players()[me].def().name
+                    ),
+                    false => format!("Round {round}, turn {turn}"),
+                }
+            }
         };
         if left {
             self.bookmarks.retain(|b| !b.left);
@@ -394,6 +518,7 @@ impl Game {
             version: self.version + 1,
             paused: self.paused,
             persistent: self.persistent,
+            chase: self.chase,
             go: false,
             bookmarks: std::mem::take(&mut self.bookmarks),
             ..game
@@ -408,6 +533,11 @@ impl Game {
     fn mover(&self) -> Option<usize> {
         let bidder = self.auction.as_ref().and_then(|a| a.turn());
         bidder.or_else(|| (!self.state.is_over()).then(|| self.state.to_move()))
+    }
+    /// Whether the person says what happens now: in their own turn, or always in a
+    /// game that is played elsewhere.
+    fn enters(&self) -> bool {
+        self.mover().is_some_and(|i| i == self.human || self.setup.mirror.is_some())
     }
     /// Puts a faction on offer, for whoever's turn it is.
     fn pick(&mut self, faction: u8) -> bool {
@@ -432,6 +562,13 @@ impl Game {
         }
         self.version += 1;
         true
+    }
+    /// A bot with the goal that was chosen for this game.
+    fn aimed(&self, bot: Bot) -> Bot {
+        match self.chase {
+            true => bot.against_strong(CHASE),
+            false => bot,
+        }
     }
     /// Whether the bots share what they read; only big networks can.
     fn shares(&self) -> bool {
@@ -468,6 +605,18 @@ impl Game {
             Some((_, rest)) => Some(OldAuction::read(rest)?),
             None => None,
         };
+        // Games from before 1 January 2027 do not have it, others have null.
+        let mirror = match text.split_once("\"mirror\":{") {
+            Some((_, rest)) if human < TABLE => Some(
+                Mirror::read(|key| {
+                    let list = rest.split_once(&format!("\"{key}\":["))?.1.split(']').next()?;
+                    numbers(list)
+                })
+                .ok()?,
+            ),
+            Some(_) => return None,
+            None => None,
+        };
         let place = auction.as_ref().map_or(human, |a| a.place);
         for (loose, choose) in [(false, false), (false, true), (true, false), (true, true)] {
             // Games from before 1 January 2027 do not say it.
@@ -485,6 +634,7 @@ impl Game {
                 landscapes: lands,
                 map,
                 loose,
+                mirror,
             };
             let mut game = Game::new(setup, net.clone());
             if auction.as_ref().is_some_and(|a| !a.replay(&mut game)) || game.human != human {
@@ -502,7 +652,7 @@ impl Game {
                     s.apply(m);
                     moves.push(m);
                 }
-                let (old, mine) = (game.save(), game.state.to_move() == human);
+                let (old, mine) = (game.save(), game.enters());
                 let played = !moves.is_empty() && game.play(&moves);
                 if played && mine {
                     game.history.push(old);
@@ -533,7 +683,8 @@ impl Game {
             });
         }
         let outlook = self.outlook();
-        let judged = if seat == self.human { self.judge(&before) } else { None };
+        let mine = seat == self.human || self.setup.mirror.is_some();
+        let judged = if mine { self.judge(&before) } else { None };
         self.record(&before, seat, moves, from, outlook, judged);
         self.version += 1;
         true
@@ -542,7 +693,7 @@ impl Game {
     /// as accepting power belong to the turn before and never wait.
     fn waits(&self) -> bool {
         let s = &self.state;
-        if !self.paused || self.go || self.mover().is_none_or(|i| i == self.human) {
+        if !self.paused || self.go || self.mover().is_none() || self.enters() {
             return false;
         }
         if self.in_auction() || s.phase != Phase::Actions {
@@ -585,10 +736,10 @@ impl Game {
     /// Once the person completed a decision, compares it with the network's
     /// favourite. A decision can take several moves, such as converting first.
     fn judge(&mut self, before: &State) -> Option<Judged> {
-        let bot = self.net.clone()?;
-        let mind = bot.mind()?.0;
+        let bot = self.aimed(self.net.clone()?);
+        let (mind, set) = bot.mind()?;
         let start = *self.decision.get_or_insert(*before);
-        let (s, seat) = (&self.state, self.human);
+        let (s, seat) = (&self.state, before.to_move());
         let mut list = vec![];
         plans(&start, &mut list);
         // Spades from cults right after passing still belong to it.
@@ -603,11 +754,12 @@ impl Game {
         }
         let chosen = mind.shortlist(&start, &list, 12);
         let list: Vec<_> = chosen.iter().map(|&k| list[k]).collect();
-        let out = mind.predict_plans(&start, &list, seat);
-        let lead = |s: &State, o: [f32; OUT]| margin(s, seat) + o[0] - o[1];
-        let rated = list.iter().zip(&out).map(|(p, &o)| (lead(&p.after, o), p));
+        let mut all: Vec<State> = list.iter().map(|p| p.after).collect();
+        all.push(*s);
+        let worth = mind.values(&all, seat, &set);
+        let rated = list.iter().zip(&worth).map(|(p, v)| (v.worth, p));
         let (best, plan) = rated.max_by(|a, b| a.0.total_cmp(&b.0))?;
-        let played = lead(s, mind.predict(s, seat));
+        let played = worth[list.len()].worth;
         let favourite = plan.moves().iter().map(|m| m.on(start.map()).to_string()).collect();
         Some(Judged { loss: (best - played).max(0.0), favourite })
     }
@@ -688,7 +840,7 @@ impl Game {
     /// What the person can do now: each option is a list of moves.
     fn options(&self) -> Vec<Vec<Move>> {
         let s = &self.state;
-        if self.mover() != Some(self.human) || self.bidding() {
+        if !self.enters() || self.bidding() {
             return vec![];
         }
         let mut buf = MoveList::new();
@@ -747,20 +899,20 @@ impl OldAuction {
                 }
                 continue;
             }
-            let old = game.save();
+            let (old, mine) = (game.save(), game.enters());
             if !game.pick(f) {
                 return false;
             }
-            if k == self.place {
+            if mine {
                 game.history.push(old);
             }
         }
         for &[player, offer, points] in &self.bids {
-            let old = game.save();
+            let (old, mine) = (game.save(), game.enters());
             if game.mover() != Some(player as usize) || !game.bid(offer as usize, points) {
                 return false;
             }
-            if player as usize == self.place {
+            if mine {
                 game.history.push(old);
             }
         }
@@ -840,6 +992,7 @@ fn run() -> Result<(), String> {
                 landscapes,
                 map,
                 loose: false,
+                mirror: None,
             };
             Game::new(setup, net)
         }
@@ -879,6 +1032,8 @@ fn play_bots(shared: &Shared) {
     let mut memory: Option<Memory> = None;
     // The version in which nothing was left to read for the person's turn.
     let mut rested = None;
+    // What the memory was read for, see `Game::chase`.
+    let mut chase = false;
     let mut game = shared.game.lock().unwrap();
     loop {
         if game.in_auction() {
@@ -886,14 +1041,19 @@ fn play_bots(shared: &Shared) {
             game = auction_turn(shared, game, &mut t, &mut rng);
             continue;
         }
-        let big = match &shared.bot {
+        if chase != game.chase {
+            chase = game.chase;
+            (memory, rested) = (None, None);
+        }
+        let bot = game.aimed(shared.bot.clone());
+        let big = match &bot {
             Bot::Big(big, budget, set) if game.persistent => Some((big, *budget, *set)),
             _ => None,
         };
         if big.is_none() || game.state.is_over() {
             (memory, rested) = (None, None);
         }
-        let turn = !game.state.is_over() && game.state.to_move() != game.human;
+        let turn = !game.state.is_over() && !game.enters();
         let wanted = big.and_then(|_| shared.hint_wanted(game.version));
         let rests = rested == Some(game.version) && wanted.is_none();
         let idle = big.is_none() || game.state.is_over() || rests;
@@ -923,7 +1083,8 @@ fn play_bots(shared: &Shared) {
             if !turn {
                 let same = || {
                     let game = shared.game.lock().unwrap();
-                    game.version == version && game.persistent && !shared.hinting()
+                    let same = game.version == version && game.chase == chase;
+                    same && game.persistent && !shared.hinting()
                 };
                 if !m.read(big, same) {
                     rested = Some(version);
@@ -935,7 +1096,7 @@ fn play_bots(shared: &Shared) {
             plans(&state, &mut t.plans);
             t.plans[pick(&m.verdicts()).plan]
         } else {
-            *t.choose(&shared.bot, &state, &mut rng)
+            *t.choose(&bot, &state, &mut rng)
         };
         game = shared.game.lock().unwrap();
         // The move is ready by now, so "next move" is answered at once.
@@ -966,11 +1127,13 @@ fn auction_turn<'a>(
         game = shared.game.lock().unwrap();
         if game.version == version && game.state == state {
             game.ends = ends;
+            if ends.is_some() && game.setup.mirror.is_some() {
+                game.version += 1; // so that the page shows the advice
+            }
         }
         return game;
     }
-    let turn = game.mover() != Some(game.human);
-    if !turn || game.waits() {
+    if game.enters() || game.waits() {
         return shared.changed.wait(game).unwrap();
     }
     if game.bidding() {
@@ -1030,10 +1193,7 @@ fn answer(stream: TcpStream, shared: &Arc<Shared>, port: u16) -> std::io::Result
         }
     }
     let (path, query) = target.split_once('?').unwrap_or((&target, ""));
-    let number = |key: &str| {
-        let hit = query.split('&').filter_map(|p| p.split_once('=')).find(|(k, _)| *k == key);
-        hit.and_then(|(_, v)| v.parse::<u64>().ok())
-    };
+    let number = |key: &str| value(query, key).and_then(|v| v.parse::<u64>().ok());
     const JSON: &str = "application/json";
     let (status, kind, body) = if !host_ok || !origin_ok {
         ("403 Forbidden", JSON, "{}".to_string())
@@ -1046,6 +1206,7 @@ fn answer(stream: TcpStream, shared: &Arc<Shared>, port: u16) -> std::io::Result
                     number("v") == Some(game.version) && number("seed") == Some(game.setup.seed);
                 ("200 OK", JSON, if same { "{}".into() } else { describe(&game) })
             }
+            ("GET", "/deal") => ("200 OK", JSON, describe_deal()),
             ("GET", "/hint") => ("200 OK", JSON, shared.describe_hint()),
             ("POST", "/hint" | "/ask") => {
                 let option =
@@ -1056,10 +1217,11 @@ fn answer(stream: TcpStream, shared: &Arc<Shared>, port: u16) -> std::io::Result
             (
                 "POST",
                 "/move" | "/bid" | "/undo" | "/new" | "/restart" | "/pause" | "/next"
-                | "/persistent" | "/bookmark" | "/back" | "/forget",
+                | "/persistent" | "/chase" | "/bookmark" | "/back" | "/forget",
             ) => {
                 let mut game = shared.game.lock().unwrap();
                 let before = game.version;
+                let mut wrong = None;
                 match path {
                     "/move" => {
                         let options = game.options();
@@ -1076,9 +1238,8 @@ fn answer(stream: TcpStream, shared: &Arc<Shared>, port: u16) -> std::io::Result
                         }
                     }
                     "/bid" => {
-                        let mine = number("v") == Some(game.version)
-                            && game.bidding()
-                            && game.mover() == Some(game.human);
+                        let mine =
+                            number("v") == Some(game.version) && game.bidding() && game.enters();
                         if let (true, Some(offer), Some(points)) =
                             (mine, number("offer"), number("points"))
                         {
@@ -1094,8 +1255,7 @@ fn answer(stream: TcpStream, shared: &Arc<Shared>, port: u16) -> std::io::Result
                         }
                     }
                     "/bookmark" => {
-                        let mine = game.mover() == Some(game.human);
-                        if number("v") == Some(game.version) && mine {
+                        if number("v") == Some(game.version) && game.enters() {
                             game.bookmark(false);
                         }
                     }
@@ -1116,45 +1276,42 @@ fn answer(stream: TcpStream, shared: &Arc<Shared>, port: u16) -> std::io::Result
                         // Another thread would have to go on with it.
                         shared.drop_hint();
                     }
+                    "/chase" => {
+                        game.chase = number("on") == Some(1);
+                        shared.drop_hint();
+                    }
                     "/next" => {
                         if number("v") == Some(game.version) && game.waits() {
                             game.go = true;
                         }
                     }
                     _ => {
-                        let setup = if path == "/restart" {
-                            Setup { loose: false, ..game.setup }
-                        } else {
-                            let map = number("map").filter(|&m| m < MAPS.len() as u64);
-                            let how = match number("auction") {
-                                Some(0) => None,
-                                n => Dealt::ALL.get(n.unwrap_or(1) as usize - 1).copied(),
-                            };
-                            Setup {
-                                seed: number("seed").unwrap_or_else(clock) % 1_000_000_000,
-                                place: number("seat").unwrap_or(0).min(3) as usize,
-                                auction: how,
-                                choose: number("random") != Some(1),
-                                clockwise: false,
-                                extra: number("extra") != Some(0),
-                                landscapes: number("landscapes") != Some(0),
-                                map: map.map_or(BASE_MAP, |m| m as u32),
-                                loose: false,
-                            }
+                        let setup = match path {
+                            "/restart" => Ok(Setup { loose: false, ..game.setup }),
+                            _ => new_setup(query),
                         };
-                        let (version, paused) = (game.version + 1, game.paused);
-                        let persistent = game.persistent;
-                        let (net, bookmarks) =
-                            (game.net.take(), std::mem::take(&mut game.bookmarks));
-                        let new = Game::new(setup, net);
-                        *game = Game { version, paused, persistent, bookmarks, ..new };
+                        match setup {
+                            Ok(setup) => {
+                                let (version, paused) = (game.version + 1, game.paused);
+                                let (persistent, chase) = (game.persistent, game.chase);
+                                let (net, bookmarks) =
+                                    (game.net.take(), std::mem::take(&mut game.bookmarks));
+                                let new = Game::new(setup, net);
+                                *game =
+                                    Game { version, paused, persistent, chase, bookmarks, ..new };
+                            }
+                            Err(why) => wrong = Some(why),
+                        }
                     }
                 }
                 if game.version != before {
                     shared.drop_hint();
                 }
                 shared.changed.notify_all();
-                ("200 OK", JSON, describe(&game))
+                match wrong {
+                    Some(why) => ("400 Bad Request", JSON, format!("{{\"error\":{}}}", text(&why))),
+                    None => ("200 OK", JSON, describe(&game)),
+                }
             }
             _ => ("404 Not Found", JSON, "{}".to_string()),
         }
@@ -1167,6 +1324,43 @@ fn answer(stream: TcpStream, shared: &Arc<Shared>, port: u16) -> std::io::Result
         body.len()
     )?;
     out.write_all(body.as_bytes())
+}
+
+/// What a query such as `seat=2&map=0` says about one thing.
+fn value<'a>(query: &'a str, key: &str) -> Option<&'a str> {
+    let mut all = query.split('&').filter_map(|p| p.split_once('='));
+    all.find(|(k, _)| *k == key).map(|(_, v)| v)
+}
+/// Numbers with commas between them, if that is all there is.
+fn numbers(list: &str) -> Option<Vec<i16>> {
+    list.split(',').map(|n| n.trim().parse().ok()).collect()
+}
+
+/// The new game that the page asks for, or why it can't be.
+fn new_setup(query: &str) -> Result<Setup, String> {
+    let number = |key: &str| value(query, key).and_then(|v| v.parse::<u64>().ok());
+    let map = number("map").filter(|&m| m < MAPS.len() as u64);
+    let mirror = match number("mirror") {
+        Some(1) => Some(Mirror::read(|key| numbers(value(query, key)?))?),
+        _ => None,
+    };
+    let how = match number("auction") {
+        None if mirror.is_some() => None,
+        Some(0) => None,
+        n => Dealt::ALL.get(n.unwrap_or(1) as usize - 1).copied(),
+    };
+    Ok(Setup {
+        seed: number("seed").unwrap_or_else(clock) % 1_000_000_000,
+        place: number("seat").unwrap_or(0).min(3) as usize,
+        auction: how,
+        choose: number("random") != Some(1) && mirror.is_none(),
+        clockwise: mirror.is_some() && number("clockwise") == Some(1),
+        extra: number("extra") != Some(0),
+        landscapes: number("landscapes") != Some(0),
+        map: map.map_or(BASE_MAP, |m| m as u32),
+        loose: false,
+        mirror,
+    })
 }
 
 // -------------------------------------------------------------------- json
@@ -1365,15 +1559,30 @@ fn question(s: &State) -> String {
     }
 }
 
+/// For the form to copy a game from elsewhere: what there is to choose from, and a
+/// random game to begin with.
+fn describe_deal() -> String {
+    let setup = new_setup("auction=0&random=1").expect("it is a game like any other");
+    format!(
+        "{{\"factions\":{},\"rounds\":{},\"cards\":{},\"deal\":{}}}",
+        list(&FACTIONS, |f| format!("[{},{}]", text(f.name), f.color)),
+        list(&SCORING, |t| text(t.name)),
+        names(&BONUS_NAMES),
+        Mirror::of(&Game::new(setup, None).state).describe()
+    )
+}
+
 /// Who bids what, for the page and for saved games. In here people have the
 /// number of their place in the auction; offers have the number of their seat.
 fn describe_auction(g: &Game) -> String {
     let (Some(a), Some(how)) = (&g.auction, g.setup.auction) else { return "null".into() };
     let bid = |b: &Bid| format!("[{},{},{}]", b.player, b.offer, b.points);
     let or_null = |x: Option<String>| x.unwrap_or("null".into());
+    // What a bot would bid now.
+    let advice = g.ends.filter(|_| g.bidding()).and_then(|e| a.choice(e));
     format!(
         "{{\"dealt\":\"{}\",\"place\":{},\"factions\":{:?},\"bids\":{},\"running\":{},\
-         \"bidding\":{},\"held\":{},\"most\":{},\"ends\":{},\"judges\":{}}}",
+         \"bidding\":{},\"held\":{},\"most\":{},\"ends\":{},\"advice\":{},\"judges\":{}}}",
         how.key(),
         g.setup.place,
         a.factions(),
@@ -1383,6 +1592,7 @@ fn describe_auction(g: &Game) -> String {
         list(0..TABLE, |k| or_null(a.held(k).as_ref().map(bid))),
         list(0..TABLE, |k| or_null(a.most(k).map(|m| m.to_string()))),
         or_null(g.ends.map(|e| list(e, |x| format!("{x:.1}")))),
+        or_null(advice.map(|(offer, points)| format!("[{offer},{points}]"))),
         g.net.is_some()
     )
 }
@@ -1529,11 +1739,11 @@ fn describe(g: &Game) -> String {
     let log = list(&g.log, |e| format!("[{},{},{}]", e.seat, e.round, text(&e.text)));
     format!(
         "{{\"version\":{},\"seed\":{},\"human\":{},\"mover\":{},\"over\":{},\"round\":{},\
-         \"question\":{},\"undo\":{},\"hints\":{},\"asks\":{},\"paused\":{},\"persistent\":{},\"waits\":{},\"hexes\":{hexes},\"players\":{players},\
+         \"question\":{},\"undo\":{},\"hints\":{},\"asks\":{},\"paused\":{},\"persistent\":{},\"chase\":{},\"waits\":{},\"hexes\":{hexes},\"players\":{players},\
          \"options\":{options},\"log\":{log},\"steps\":{steps},\"order\":{:?},\"passOrder\":{},\"extraTiles\":{},\"landscapes\":{},\
          \"map\":\"{}\",\"top\":{},\"maps\":{},\
          \"scoring\":{},\"cards\":{},\"coins\":{:?},\"favorsLeft\":{:?},\"townsLeft\":{:?},\
-         \"powerUsed\":{},\"spaces\":{:?},\"auction\":{},\"chosen\":{},\
+         \"powerUsed\":{},\"spaces\":{:?},\"auction\":{},\"chosen\":{},\"mirror\":{},\
          \"cardNames\":{},\"favorNames\":{},\"townNames\":{},\"powerNames\":{},\"powerCost\":{:?},\"bookmarks\":{}}}",
         g.version,
         g.setup.seed,
@@ -1556,6 +1766,10 @@ fn describe(g: &Game) -> String {
             Some(Bot::Big(..)) => g.persistent.to_string(),
             _ => "null".into(),
         },
+        match g.net {
+            Some(Bot::Big(..)) => g.chase.to_string(),
+            _ => "null".into(),
+        },
         g.waits(),
         &s.order[..4],
         !g.setup.clockwise,
@@ -1573,6 +1787,7 @@ fn describe(g: &Game) -> String {
         s.cult_spaces,
         describe_auction(g),
         g.setup.choose,
+        g.setup.mirror.map_or("null".into(), |m| m.describe()),
         names(&BONUS_NAMES),
         names(&FAVOR_NAMES),
         names(&TOWN_NAMES),
@@ -1589,12 +1804,13 @@ mod tests {
     fn setup(seed: u64, auction: Option<Dealt>) -> Setup {
         let (extra, landscapes, map) = (true, true, seed as u32 % 5);
         let (choose, clockwise, loose) = (true, false, false);
-        Setup { seed, place: 2, auction, choose, clockwise, extra, landscapes, map, loose }
+        let mirror = None;
+        Setup { seed, place: 2, auction, choose, clockwise, extra, landscapes, map, loose, mirror }
     }
 
     /// One step of anyone, as the page or the bots take it.
     fn step(g: &mut Game, rng: &mut Rng) {
-        let (old, mine) = (g.save(), g.mover() == Some(g.human));
+        let (old, mine) = (g.save(), g.enters());
         let done = if g.bidding() {
             let (offer, most) =
                 g.auction.as_ref().unwrap().choice([90.0, 95.0, 99.0, 90.5]).unwrap();
@@ -1685,6 +1901,240 @@ mod tests {
             assert!(
                 g.go_to(0) && without(&g) == before && Game::open(&describe(&g), None).is_some()
             );
+        }
+    }
+
+    /// A game played elsewhere, with everything other than usual.
+    const ELSEWHERE: &str = "mirror=1&seat=2&map=3&extra=0&landscapes=0&clockwise=1\
+        &factions=12,10,6,8&points=37,20,40,0&rounds=8,0,3,5,1,2&cards=0,2,3,5,6,7,9";
+
+    fn elsewhere(change: &str, to: &str) -> Result<Setup, String> {
+        assert!(ELSEWHERE.contains(change));
+        new_setup(&ELSEWHERE.replacen(change, to, 1))
+    }
+
+    #[test]
+    fn a_game_from_elsewhere_begins_as_it_does_there() {
+        let g = Game::new(elsewhere("", "").unwrap(), None);
+        let s = &g.state;
+        assert_eq!(s.players().iter().map(|p| p.faction).collect::<Vec<_>>(), [12, 10, 6, 8]);
+        assert_eq!(s.players().iter().map(|p| p.vp).collect::<Vec<_>>(), [37, 20, 40, 0]);
+        assert_eq!(s.scoring, [8, 0, 3, 5, 1, 2]);
+        assert_eq!(Bits(s.bonus_free as Mask).collect::<Vec<_>>(), [0, 2, 3, 5, 6, 7, 9]);
+        assert!(g.human == 2 && s.map_number() == 3 && g.setup.clockwise && !g.in_auction());
+        assert!(!s.landscapes && !s.loose_spades && s.towns_left[BASE_TOWNS..] == [0, 0, 0]);
+        assert!(s.to_move() == 0 && s.phase == Phase::Placement && g.enters());
+        let text = describe(&g);
+        assert!(text.contains("\"passOrder\":false") && text.contains("\"extraTiles\":false"));
+        let usual = elsewhere("&clockwise=1", "").unwrap();
+        assert!(!usual.clockwise && Mirror::of(&g.state) == usual.mirror.unwrap());
+        // What the form begins with is a game that is possible.
+        for _ in 0..50 {
+            let deal = describe_deal();
+            let deal = deal.split_once("\"deal\":").unwrap().1;
+            let part = |key: &str| {
+                let list = deal.split_once(&format!("\"{key}\":["))?.1.split(']').next()?;
+                numbers(list)
+            };
+            assert_eq!(Mirror::read(part).unwrap().points, [20; 4]);
+        }
+    }
+
+    #[test]
+    fn an_auction_from_elsewhere_is_entered_too() {
+        for (how, extra) in [("auction=2", 0), ("auction=1", 4)] {
+            let setup = elsewhere("mirror=1", &format!("mirror=1&{how}")).unwrap();
+            let (mut rng, mut g) = (Rng::new(5), Game::new(setup, None));
+            let (first, mut n) = (told(&g), 0);
+            while g.in_auction() {
+                // Every pick and bid is the person's, and the points typed in do not count.
+                assert!(g.enters() && g.state.players().iter().all(|p| p.vp == 20));
+                step(&mut g, &mut rng);
+                n += 1;
+                let back = Game::open(&describe(&g), None).expect("opens");
+                assert!(told(&back) == told(&g) && back.history.len() == n && g.history.len() == n);
+            }
+            let a = g.auction.clone().unwrap();
+            assert!(n == a.bids().len() + extra && g.human == a.offer_of(2).unwrap());
+            assert!(g.state.players().iter().map(|p| p.vp).eq(a.points().unwrap()));
+            assert_eq!(g.state.scoring, [8, 0, 3, 5, 1, 2]);
+            if extra == 0 {
+                assert!(a.factions() == [12, 10, 6, 8]);
+            }
+            for _ in 0..30 {
+                assert!(g.enters());
+                step(&mut g, &mut rng);
+            }
+            while let Some(old) = g.history.pop() {
+                g.restore(old);
+            }
+            assert!(told(&g) == first);
+            // What a bot would bid is there once it has judged the seats.
+            if extra == 0 {
+                assert!(first.contains("\"advice\":null"));
+                g.ends = Some([90.0, 95.0, 99.0, 90.5]);
+                assert!(describe(&g).contains("\"advice\":[2,40]"));
+            }
+        }
+    }
+
+    #[test]
+    fn impossible_games_are_refused() {
+        for (part, wrong, why) in [
+            ("factions=12,10", "factions=12,12", "both have Witches"),
+            ("factions=12,10", "factions=12,13", "Witches and Auren are both green"),
+            ("factions=12,10", "factions=12", "Four factions"),
+            ("factions=12,10", "factions=12,14", "no such faction"),
+            ("points=37", "points=", "not all numbers"),
+            ("points=37", "points=-1", "0 to 100"),
+            ("points=37", "points=5,37", "Four players"),
+            ("rounds=8,0", "rounds=8,3", "Rounds 2 and 3"),
+            ("1,2&cards", "1,9&cards", "no such round"),
+            ("5,1,2&cards", "5,1&cards", "Six round"),
+            ("8,0,3,5,1,2", "8,1,3,5,0,2", "round 5 or 6"),
+            ("8,0,3,5,1,2", "8,2,3,5,1,0", "round 5 or 6"),
+            ("cards=0,2,", "cards=0,", "not 6"),
+            ("cards=0,2,", "cards=0,1,2,", "not 8"),
+            ("cards=0,2,", "cards=0,0,", "not 6"),
+            ("cards=0,2,", "cards=10,2,", "no such pass tile"),
+            ("&cards=0,2,3,5,6,7,9", "", "missing"),
+        ] {
+            let said = elsewhere(part, wrong).err().expect(wrong);
+            assert!(said.contains(why), "{wrong}: {said}");
+        }
+    }
+
+    #[test]
+    fn the_person_enters_the_moves_of_all() {
+        let (mut replies, mut spades) = ([0; 4], [0; 4]);
+        let mut t = Thinker::default();
+        for seed in 0..12u32 {
+            let mut rng = Rng::new(seed as u64);
+            let mut setup = elsewhere("map=3", &format!("map={}", seed % 5)).unwrap();
+            (setup.extra, setup.landscapes) = (seed % 2 == 0, seed % 3 == 0);
+            let mut g = Game::new(setup, None);
+            g.paused = true;
+            let first = told(&g);
+            let mut n = 0;
+            while !g.state.is_over() {
+                assert!(g.enters() && !g.waits());
+                let (seat, old) = (g.state.to_move(), g.save());
+                match g.state.pending() {
+                    Some(Pending::Leech { .. }) => replies[seat] += 1,
+                    _ if g.state.phase == Phase::CultSpades => spades[seat] += 1,
+                    _ => {}
+                }
+                if n % 37 == 0 {
+                    let back = Game::open(&describe(&g), None).expect("opens");
+                    g.paused = false;
+                    assert!(told(&back) == told(&g) && back.state == g.state, "{seed} {n}");
+                    assert!(back.history.len() == g.history.len());
+                    g.paused = true;
+                }
+                // Undo takes back just this, of whoever it was.
+                let options = g.options();
+                // At random few games have neighbours and spades from cults.
+                let first = t.choose(&Bot::Greedy, &g.state, &mut rng).moves()[0];
+                let pick = match rng.below(20) {
+                    0 => rng.below(options.len()),
+                    _ => options.iter().position(|o| o[..] == [first]).unwrap(),
+                };
+                for again in 0..2 {
+                    assert!(g.play(&options[pick]));
+                    g.history.push(old.clone());
+                    if again == 0 {
+                        let before = g.history.pop().unwrap();
+                        g.restore(before);
+                        assert!(g.state == old.state && g.state.to_move() == seat);
+                        assert!(g.log.len() == old.log && g.options() == options);
+                    }
+                }
+                n += 1;
+            }
+            assert!(g.options().is_empty() && !g.enters() && g.history.len() == n);
+            let mut back = Game::open(&describe(&g), None).expect("opens");
+            while let Some(old) = back.history.pop() {
+                back.restore(old);
+            }
+            back.paused = true;
+            assert!(told(&back) == first);
+        }
+        assert!(replies.iter().all(|&n| n > 0), "{replies:?}");
+        // The Giants can't do anything with a single spade.
+        assert!(spades[..3].iter().all(|&n| n > 0), "{spades:?}");
+    }
+
+    #[test]
+    fn bots_leave_a_game_from_elsewhere_alone() {
+        for mirror in [true, false] {
+            let mut g = match mirror {
+                true => Game::new(elsewhere("", "").unwrap(), None),
+                false => {
+                    Game::new(Setup { place: 3, ..new_setup("auction=0&random=1").unwrap() }, None)
+                }
+            };
+            g.human = 3;
+            let shared = Arc::new(Shared {
+                game: Mutex::new(g),
+                changed: Condvar::new(),
+                bot: Bot::Greedy,
+                hint: Mutex::new(None),
+                hint_time: Duration::from_secs(1),
+                threads: 1,
+            });
+            let worker = shared.clone();
+            std::thread::spawn(move || play_bots(&worker));
+            std::thread::sleep(Duration::from_millis(500));
+            // Seat 1 to 3 place a dwelling in the usual game.
+            assert_eq!(shared.game.lock().unwrap().log.is_empty(), mirror);
+        }
+    }
+
+    #[test]
+    fn bookmarks_name_the_player_whose_moves_are_entered() {
+        let (mut g, mut rng) = (Game::new(elsewhere("", "").unwrap(), None), Rng::new(3));
+        while g.state.round < 1 || g.state.to_move() != 1 || g.state.pending().is_some() {
+            step(&mut g, &mut rng);
+        }
+        g.bookmark(false);
+        assert_eq!(g.bookmarks[0].name, "Round 1, Swarmlings turn 1");
+        let (state, decided) = (g.state, g.history.len());
+        for _ in 0..30 {
+            step(&mut g, &mut rng);
+        }
+        assert!(g.go_to(0) && g.state == state && g.history.len() == decided);
+        let old = g.history.pop().unwrap();
+        g.restore(old);
+        assert!(g.state != state);
+    }
+
+    #[test]
+    fn going_back_keeps_the_goal_of_the_bots() {
+        let (mut g, mut rng) = (Game::new(elsewhere("", "").unwrap(), None), Rng::new(3));
+        step(&mut g, &mut rng);
+        g.bookmark(false);
+        g.chase = true;
+        step(&mut g, &mut rng);
+        assert!(g.go_to(0) && g.chase);
+        // Without a big network there is nothing to choose.
+        assert!(describe(&g).contains("\"chase\":null"));
+    }
+
+    /// The ones in `games/`, from before there were auctions, maps and so on too.
+    #[test]
+    fn old_saved_games_still_open() {
+        let Ok(folder) = std::fs::read_dir("games") else { return };
+        let log = |text: &str| -> String {
+            let rest = text.split_once("\"log\":").unwrap().1;
+            rest.split_once(",\"steps\"").unwrap().0.to_string()
+        };
+        for file in folder.flatten().map(|f| f.path()) {
+            if file.extension().is_some_and(|e| e == "json") {
+                let text = std::fs::read_to_string(&file).unwrap();
+                let g = Game::open(&text, None).unwrap_or_else(|| panic!("{}", file.display()));
+                assert!(log(&describe(&g)) == log(&text), "{}", file.display());
+                assert!(text.contains("\"mirror\":{") == g.setup.mirror.is_some());
+            }
         }
     }
 }

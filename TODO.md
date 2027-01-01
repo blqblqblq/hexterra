@@ -164,7 +164,10 @@
       `party.py --auction`, next to some with 20 each. It matters
       most for networks that play to win: with 20 each a weak faction has hardly a chance, so
       they learned who wins from unfair games.
-- [ ] **Practice games with forced spade upgrades** (the user, 1 Jan; not built yet, no training agreed).
+- [ ] **Practice games with forced spade upgrades** (the user, 1 Jan). Built that day
+      (`src/ai/digs.rs`, `--digs`); first see what it costs the forced player (`examples/spades.rs`),
+      then a short training, with the user's upgrade of round 4 as a test. If forced players do very
+      badly, the user wants to see some positions.
       The user's Swarmlings (`games/2027-01-01-swarmlings.json`) upgraded digging in rounds 3 and 4. It is
       rarely strong, but the networks see it so seldom early on that they may not know when it is.
       Rules, from the user:
@@ -176,6 +179,21 @@
       - My addition: learn only from what comes after the upgrade, as `Opening` does, and from a judge that
         knows it. Copying big6 teaches no more than big6 knows, so first see what comes out of the
         test of a better judge (`big/deeper.py`).
+      What it costs (1 Jan, small3, 3,000 games with and without from the same start, `nets/results/forced-spades.txt`,
+      points of lead): -4.8 +-0.2 for everyone; Halflings and Alchemists -3.2 +-0.5. The others once in round 3
+      -6.8 +-1.2, round 4 -4.5 +-0.8, round 5 -4.1 +-0.4, round 6 -3.4 +-0.3; twice in rounds 3 and 4 -13.8 +-1.6,
+      in 5 and 6 -6.2 +-0.5. Normal enough to learn from. The free games had 0.6 upgrades themselves.
+      Short trainings (1 Jan): 12 minutes from small3 on 375,000 positions, with forced upgrades in half of the
+      games (`nets/test-digs`) and with none (`nets/test-plain`). No difference. On positions kept apart after
+      an upgrade all of them, small3 and big6 too, are right on average: 0.0 +-0.1 points off in
+      round 6, 0.7 +-0.6 in round 5, -1.1 +-1.5 in rounds 3 and 4 (88 only); nor is the one closer to the results
+      than the other. They judge the user's upgrade of round 4 as before (-0.7, -1.1; played out +7.5
+      +-0.5). In the game against the Alchemists (`games/2027-01-01-halflings-alchemists.json`) all four upgrades, of
+      both players, were what small3 wanted itself. So nothing to gain here; the bridge is the better lead.
+      Two more misjudged moments from that game (`nets/results/disagree-halflings-alchemists-1-jan.txt`): the Halflings'
+      2 water instead of 1 earth with the sanctuary in round 1, judged -5.2, played out -0.5 +-0.5 (even); and the
+      Alchemists digging F12 and F10 with two spades in round 1, rather than building on E4, judged -2.1, played
+      out +13.5 +-1.1. Worth a look together with the bridge: what do these have in common?
       What is known (1 Jan, positions of small3-real, 283 files, judged by big6):
       - Of the players other than Halflings, Alchemists and Dwarves 1% have an upgrade in round 3, 3% in
         round 4, 6% in round 5 and 18% in round 6.
@@ -263,6 +281,10 @@
       5. [ ] Idea of 1 Jan, not decided: `win=0.3` or `0.6` as the usual goal when small3 compares its own
              4 or reads ahead (see 2), first tested at the 1 second of thinking on the board. A milder
              leader is not worth a training: see 2.
+      6. [ ] `strong=20` on the board (the user, 1 Jan: with thinking it should play more naturally, for instance
+             where to build a trading house without giving the leader power). Built that day as a box, off at
+             first. The matches of 2 were without reading ahead; still to do: one with, `FILE@N` against
+             `FILE@N,strong=20`, judged by wins.
 - [ ] **Who is right where the user and the network disagree** (the user, 30 Dec). Copying
       the user's games would be learned by heart (664 decisions). Instead `examples/disagree.rs`
       plays both moves out, 300 games each, and the results decide.
