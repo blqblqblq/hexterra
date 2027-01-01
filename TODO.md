@@ -184,6 +184,12 @@
              20 each); `win=0.3` and `0.6` make no clear difference (27.2% and 25.5%, 26.1% and 24.7%);
              nor does `strong` (23.9% to 26.3% with auction starts; T = 20 got 28.6% with 20 each, but
              25.4% with an auction). So no goal is better without training.
+             The same with small3 (1 Jan, `nets/results/goals-small3.txt`, 6,000 games a table, +-0.5):
+             the 28.6% did not come back. `strong=20` 25.6% with an auction and 25.1% with 20 each, the usual
+             goal 25.7% and 25.3%; 10 and 5 end a bit further back (47% and 46% before the usual one). But
+             `win=0.3` and `0.6` win a bit more: 25.5% and 25.8% against 24.2% with an auction, 25.5% and
+             25.6% against 23.9% with 20 each, for as many points. Small, some 1.5 points, and big6 did
+             not show it. Only winning: 24.5% and 25.0%, fewer points.
              Judge by wins, not by points. The shortlist is still made for the usual lead, so a small
              gain counts. The goal that does best gets a training, so that the one look learns it too.
       3. [x] A town lover and an area lover: imagined extra points per town, or per building in the
@@ -208,9 +214,9 @@
       4. [ ] The same styles without the loss (my idea, 1 Jan; not decided): let big6 judge with the goal
              of the style and learn from that with `lessons.py`, as small3 did. It should work at once for winner
              and leader; for towns and areas big6 does not know the extra points to come.
-      5. [ ] Ideas of 1 Jan, not decided: a milder leader (`strong=20`, which did best without training:
-             28.6% with 20 points each), and matches with 20 points each for the leader, as
-             starts are most uneven there.
+      5. [ ] Idea of 1 Jan, not decided: `win=0.3` or `0.6` as the usual goal when small3 compares its own
+             4 or reads ahead (see 2), first tested at the 1 second of thinking on the board. A milder
+             leader is not worth a training: see 2.
 - [ ] **Who is right where the user and the network disagree** (the user, 30 Dec). Copying
       the user's games would be learned by heart (664 decisions). Instead `examples/disagree.rs`
       plays both moves out, 300 games each, and the results decide.
