@@ -79,8 +79,17 @@ Then open http://localhost:7878. You play one seat against three bots. Click
 an outlined hex to see what you can do there. Moves you can only afford by
 converting first are offered with the conversions included. The page is served
 to this computer only. `--think 3` gives the bots three seconds per decision.
-For a new game you choose the map, your seat, and whether the extra tiles and the
-special landscapes are in play.
+For a new game you choose the map, your seat, how the factions are divided, and
+whether the extra tiles and the special landscapes are in play.
+
+A game starts with an auction, so that a weaker faction is made up for in points.
+Four factions are on offer, each with its seat in the turn order: everyone picks
+one, or they are random, if you like with only one pair of neighbouring colours
+(`--auction pick`, `random` or `pair`; `none` is without an auction). A bid is the
+number of points you start with: 40 at most, and less than whoever has that
+faction now. Whoever is outbid bids again, until everyone has a faction. The bots
+bid what their network thinks each faction is worth in this setup; "Show evaluation"
+shows you that too.
 
 Tick "Bots step by step" to make the bots wait before each of their turns until
 you press "Next move" (or N). "Restart this game" starts over with the same

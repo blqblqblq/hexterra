@@ -18,6 +18,7 @@
 //! simply copy it instead of undoing moves.
 
 pub mod ai;
+pub mod auction;
 pub mod board;
 pub mod builder;
 pub mod data;

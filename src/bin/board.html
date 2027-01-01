@@ -138,6 +138,15 @@ details > summary { cursor:pointer; color:var(--dim); }
 .sp.locked { border-style:dashed; color:var(--dim); }
 @media (max-width:560px) { .pb .part { grid-template-columns:minmax(0,1fr); } }
 ul { margin:0; padding:0; list-style:none; }
+.offers td { text-align:left; vertical-align:middle; }
+.offers th { text-align:left; }
+.offers button { white-space:nowrap; }
+.offers input { width:58px; }
+.offers .mine td { background:#3a3520; }
+.offers .show { background:none; border:0; padding:0; text-decoration:underline dotted; }
+.bids { max-height:230px; overflow:auto; margin:4px 0 0; padding-left:2.6em; }
+.bids .out { color:var(--dim); }
+.bids .fresh { border-left:3px solid var(--go); padding-left:6px; }
 dialog { background:var(--panel); color:var(--ink); border:1px solid var(--line); border-radius:10px; }
 dialog::backdrop { background:#000a; }
 dialog label { display:block; margin:10px 0; }
@@ -182,17 +191,20 @@ select, input { font:inherit; background:#2a333d; color:var(--ink); border:1px s
   </div>
   <div>
     <section><div id="last" hidden></div><div id="ask" aria-live="polite"></div><div id="hint" hidden></div><div id="options"></div></section>
-    <section><h2>What happened since your turn</h2><div id="news"></div></section>
+    <section id="auction" hidden><h2>Auction</h2><div id="offers"></div></section>
+    <section id="forWhat" hidden><h2>The game you bid for</h2><div id="tilesInPlay"></div></section>
+    <section id="newsBox"><h2>What happened since your turn</h2><div id="news"></div></section>
     <section id="outlook" hidden><h2>Evaluation by the bots' network</h2><div id="opinion"></div></section>
-    <section><h2>Players</h2><div id="players"></div></section>
-    <section><details><summary>All moves of this game</summary><div id="log"></div></details></section>
+    <section id="playersBox"><h2>Players</h2><div id="players"></div></section>
+    <section id="auctionDone" hidden><details><summary>The auction of this game</summary><div id="result"></div></details></section>
+    <section id="logBox"><details><summary>All moves of this game</summary><div id="log"></div></details></section>
   </div>
 </main>
 <dialog id="setup">
   <form method="dialog">
     <h2>New game against three bots</h2>
-    <label>Your seat <select id="seat"><option value="0">1 (starts)</option><option value="1">2</option><option value="2">3</option><option value="3">4</option><option value="random">Random</option></select></label>
-    <label><input type="checkbox" id="random"> Deal factions at random</label>
+    <label title="In an auction, every faction comes with its seat in the turn order. Everyone starts with the points they bid: 40 at most, and less to take a faction from someone else. Whoever is outbid bids again.">Factions <select id="dealt"><option value="auction=1">Auction: each player picks one</option><option value="auction=2">Auction: four at random</option><option value="auction=3">Auction: at random, with one neighbouring pair</option><option value="auction=0">No auction: each player chooses</option><option value="auction=0&random=1">No auction: dealt at random</option></select></label>
+    <label><span id="seatIs">Your turn in the auction</span> <select id="seat"><option value="0">1 (starts)</option><option value="1">2</option><option value="2">3</option><option value="3">4</option><option value="random">Random</option></select></label>
     <label title="The bots learned to play on the original map. On the others they go by what holds anywhere: they play well, but their expected points are less exact.">Map <select id="map"></select></label>
     <label title="3 more town tiles, a pass tile for shipping and a round tile for temples. Of the bots only small-tiles and those after it have learned these."><input type="checkbox" id="extra" checked> Extra tiles</label>
     <label title="Every faction can place one special landscape: a small building with a power of its own. Of the bots only small-tiles and those after it have learned these."><input type="checkbox" id="landscapes" checked> Special landscapes</label>
@@ -203,7 +215,7 @@ select, input { font:inherit; background:#2a333d; color:var(--ink); border:1px s
 <dialog id="again">
   <form method="dialog">
     <h2>Restart this game</h2>
-    <p>You start over with the same setup and the same seat.<br>The moves you made in this game are lost.</p>
+    <p>You start over with the same setup and the same seat; an auction is held again.<br>The moves you made in this game are lost.</p>
     <div class="row"><button class="main" value="ok">Restart</button><button value="cancel">Cancel</button></div>
   </form>
 </dialog>
@@ -275,8 +287,14 @@ const corners = (x, y, n, size, turn = 0) => Array.from({ length: n }, (_, k) =>
   const a = Math.PI * (2 * k / n + turn);
   return (x + size * Math.sin(a)).toFixed(1) + "," + (y - size * Math.cos(a)).toFixed(1);
 }).join(" ");
-const label = i => i === g.human ? "You" : "Bot " + (i + 1);
+/** Whether the auction still goes on: then the seats are not of anyone yet. */
+const auctioning = () => !!g.auction && g.auction.running;
+/** Someone in the auction, by their turn in it. A bot's number is its seat, so until it has one it gets a letter. */
+const bidder = p => p === g.auction.place ? "You" : auctioning() ? "Bot " + "ABC"[p < g.auction.place ? p : p - 1]
+  : "Bot " + (g.auction.held.findIndex(b => b[0] === p) + 1);
+const label = i => auctioning() ? "Seat " + (i + 1) : i === g.human ? "You" : "Bot " + (i + 1);
 const who = i => g.players[i].faction ? `${label(i)} (${g.players[i].faction})` : label(i);
+const mover = () => auctioning() ? bidder(g.mover) : who(g.mover);
 const swatch = i => {
   const d = el("span", { className: "dot" });
   d.style.background = g.players[i].faction ? COLORS[g.players[i].color] : "#444";
@@ -300,16 +318,79 @@ const lost = () => { $("status").textContent = "The game program is not answerin
 function draw() {
   readNews();
   if (hint && hint.version !== g.version) hint = null;
-  drawStatus(); drawLast(); drawHint(); drawBoard(); drawOptions(); drawNews(); drawOutlook(); drawPlayers(); drawBoards(); drawLog(); drawTable();
+  drawStatus(); drawAuction(); drawLast(); drawHint(); drawBoard(); drawOptions(); drawNews(); drawOutlook(); drawPlayers(); drawBoards(); drawLog(); drawTable();
 }
 
 function drawStatus() {
   $("status").textContent = g.over ? "Game over" :
-    `${g.round ? "Round " + g.round + " of 6" : "Setup"} · ${g.mover === g.human ? "your move" : who(g.mover) + (g.waits ? " is next" : " is thinking…")} · setup ${g.seed}`;
+    `${auctioning() ? "Auction" : g.round ? "Round " + g.round + " of 6" : "Setup"} · ${g.mover === g.human ? "your move" : mover() + (g.waits ? " is next" : " is thinking…")} · setup ${g.seed}`;
   $("undo").disabled = !g.undo;
   $("pause").checked = g.paused;
   $("persistentBox").hidden = g.persistent === null;
   $("persistent").checked = !!g.persistent;
+}
+
+// ---- the auction for the factions, before the game
+
+let wasAuction = false;
+function drawAuction() {
+  const now = auctioning(), a = g.auction;
+  $("auction").hidden = $("forWhat").hidden = !now;
+  $("newsBox").hidden = $("playersBox").hidden = $("logBox").hidden = now;
+  $("auctionDone").hidden = now || !a;
+  if (wasAuction !== now) $("auctionDone").querySelector("details").open = wasAuction;
+  wasAuction = now;
+  if (!a) return;
+  if (!now) { $("result").replaceChildren(offers(), bidList()); return; }
+  $("offers").replaceChildren(offers(), el("p", { className: "extra" }, a.bidding
+    ? "A bid is the points that you start with: 40 at most, and less than whoever has the faction now. Whoever is outbid bids again. It ends when everyone has a faction."
+    : "Everyone picks one faction to bid on. Its seat in the turn order is that of whoever picked it, but anyone can end up with it."),
+    ...(a.judges ? [] : [el("p", { className: "extra" }, "These bots have no network to judge factions with, so they only take what is free.")]), bidList());
+  const order = $("offers").querySelector(".bids");
+  if (order) order.scrollTop = order.scrollHeight;
+  const map = g.maps.find(m => m[0] === g.map);
+  $("tilesInPlay").replaceChildren(el("div", {}, "Map: ", el("b", {}, map ? map[1] : g.map)),
+    el("h2", { style: "margin-top:10px" }, "Round scoring"), el("ul", {}, ...roundTiles()),
+    el("h2", { style: "margin-top:10px" }, "Pass tiles in this game"), el("div", {}, ...g.cards.map(b => chip(`${b + 1}. ${g.cardNames[b]}`))),
+    el("div", { className: "extra", style: "margin-top:6px" }, [g.extraTiles ? "With" : "Without", " extra tiles, ", g.landscapes ? "with" : "without", " special landscapes. Next round's turn order is ", g.passOrder ? "the order of passing." : "clockwise."].join("")));
+}
+/** The four factions: who has them for how many points, and room for a bid. */
+function offers() {
+  const a = g.auction, mine = a.bidding && g.mover === g.human, judged = showing() && a.ends;
+  const row = k => {
+    const held = a.held[k], most = a.most[k], p = g.players[k];
+    const line = el("tr", { className: held && held[0] === a.place ? "mine" : "" });
+    if (!p.faction) { line.append(el("td", {}, `Seat ${k + 1}`), el("td", { colSpan: 3, className: "extra" }, `${bidder(k)}: still to pick`)); return line; }
+    const show = el("button", { className: "show", title: "Show its board", onclick: () => { shown = k; drawBoards(); $("boards").scrollIntoView({ block: "center" }); } }, el("b", {}, p.faction));
+    line.append(el("td", {}, `Seat ${k + 1}`), el("td", {}, swatch(k), show),
+      el("td", {}, ...(held ? [el("b", {}, bidder(held[0])), ` for ${held[2]}\u2009`, icon("vp", "VP")] : a.bidding ? [el("span", { className: "extra" }, "free")] : [])));
+    if (judged) line.append(el("td", { title: "The points that the bots' network expects at the end for " + (a.running ? "the next bid" : "this start") }, (a.ends[k] - 20 + (most ?? held[2])).toFixed(0)));
+    if (!mine) return line;
+    if (most === null) { line.append(el("td", { className: "extra" }, "can't go lower")); return line; }
+    const points = el("input", { type: "number", min: 0, max: most, value: most, ariaLabel: `Your bid on ${p.faction}, ${most} at most` });
+    const go = () => bid(k, points);
+    points.onkeydown = e => { if (e.key === "Enter") go(); };
+    line.append(el("td", {}, points, " ", el("button", { className: "main", onclick: go }, "Bid")));
+    return line;
+  };
+  const heads = ["", "Faction", a.running ? "Now with" : "Went to", ...(judged ? ["Expected"] : []), ...(mine ? ["Your bid"] : [])];
+  return el("table", { className: "offers" }, el("tr", {}, ...heads.map(t => el("th", {}, t))), ...[0, 1, 2, 3].map(row));
+}
+/** All bids in order. Those since the person's last one have a line next to them. */
+function bidList() {
+  const a = g.auction, last = a.bids.findLastIndex(b => b[0] === a.place);
+  if (!a.bids.length) return "";
+  return el("div", {}, el("h2", { style: "margin-top:10px" }, a.running ? "Bids so far, the last one below" : "All bids, the first one on top"), el("ol", { className: "bids" }, ...a.bids.map(([p, k, points], n) => {
+    const out = a.held[k][0] !== p || a.held[k][2] !== points;
+    return el("li", { className: (out ? "out " : "") + (a.running && last >= 0 && n > last ? "fresh" : ""), title: out ? "Outbid" : "" }, el("b", {}, bidder(p)), ": ", swatch(k), `${g.players[k].faction} (seat ${k + 1}) for ${points}`);
+  })));
+}
+async function bid(offer, box) {
+  const points = Number(box.value);
+  if (busy || box.value === "" || !Number.isInteger(points) || !box.checkValidity()) { box.reportValidity(); return; }
+  busy = true;
+  try { await call(`/bid?v=${g.version}&offer=${offer}&points=${points}`); } catch (e) { lost(); }
+  busy = false;
 }
 
 /** In step-by-step mode: the latest turn of a bot, and the answers to it. */
@@ -527,8 +608,8 @@ function drawAnswer(box, showBest) {
 const open = { others: true };
 
 function drawOutlook() {
-  $("outlook").hidden = !showing();
-  if (!showing()) return;
+  $("outlook").hidden = !showing() || auctioning();
+  if (!showing() || auctioning()) return;
   const box = $("opinion"), seen = steps.filter(s => s.outlook);
   if (!seen.length) { box.replaceChildren(el("div", { className: "extra" }, "Nothing to say yet: this needs a trained network and everyone's faction.")); return; }
   const now = seen[seen.length - 1].outlook, rank = [0, 1, 2, 3].sort((a, b) => now[b][1] - now[a][1]);
@@ -705,8 +786,8 @@ function drawBoard() {
 /** A round marker with a player's number. */
 function token(i, cls = "tok") {
   const t = el("span", { className: cls, title: who(i) }, String(i + 1));
-  t.style.background = COLORS[g.players[i].color];
-  if (TERRAIN[g.players[i].color] === "black") t.style.color = "#fff";
+  t.style.background = COLORS[g.players[i].color] || "#444";
+  if (!g.players[i].faction || TERRAIN[g.players[i].color] === "black") t.style.color = "#fff";
   t.style.display = "inline-block";
   t.style.textAlign = "center";
   return t;
@@ -738,12 +819,12 @@ function drawOptions() {
     return;
   }
   if (g.waits) {
-    $("ask").textContent = `${who(g.mover)} is next`;
+    $("ask").textContent = `${mover()} is next`;
     box.append(el("div", { className: "row" }, el("button", { className: "main", onclick: nextMove }, "Next move")),
       el("div", { className: "extra" }, "Or press N. Untick “Bots step by step” above to let them play on."));
     return;
   }
-  if (g.mover !== g.human) { $("ask").textContent = `${who(g.mover)} is thinking…`; return; }
+  if (g.mover !== g.human) { $("ask").textContent = `${mover()} is ${!auctioning() ? "thinking" : g.auction.bidding ? "bidding" : "picking a faction"}…`; return; }
   $("ask").replaceChildren(rich(g.question));
   const all = g.options.map((o, i) => i);
   if (picked !== null) {
@@ -787,16 +868,21 @@ function specialChips(p) {
   });
 }
 
-let shown = "me";
+let shown = "me", wasShown = false;
 function drawBoards() {
+  if (auctioning()) {
+    // The factions on offer; nobody has one yet.
+    if (shown === "me") shown = 0;
+  } else if (wasShown) shown = "me";
+  wasShown = auctioning();
   const tab = (key, ...inside) => {
     const b = el("button", { onclick: () => { shown = key; drawBoards(); } }, ...inside);
     b.setAttribute("aria-pressed", shown === key);
     return b;
   };
-  const rest = g.order.filter(i => i !== g.human);
-  $("tabs").replaceChildren(tab("me", token(g.human), " You"), ...rest.map(i => tab(i, token(i), " ", who(i))), tab("all", "All four"));
-  const list = shown === "all" ? [g.human, ...rest] : [shown === "me" ? g.human : shown];
+  const rest = g.order.filter(i => auctioning() || i !== g.human), me = auctioning() ? [] : [g.human];
+  $("tabs").replaceChildren(...me.map(i => tab("me", token(i), " You")), ...rest.map(i => tab(i, token(i), " ", who(i))), tab("all", "All four"));
+  const list = shown === "all" ? [...me, ...rest] : [shown === "me" ? g.human : shown];
   $("boards").replaceChildren(...list.map(playerBoard));
 }
 
@@ -903,6 +989,10 @@ function drawLog() {
   box.scrollTop = box.scrollHeight;
 }
 
+const roundTiles = () => g.scoring.map((t, r) => {
+  const [now, later] = t.split("; "), cls = r + 1 === g.round ? "now" : r + 1 < g.round ? "gone" : "";
+  return el("li", {}, `${r + 1} `, chip(now, cls), r < 5 ? el("span", { className: "extra" }, "then ", rich(later)) : "");
+});
 function drawTable() {
   const block = (title, items) => el("div", {}, el("h2", {}, title), el("ul", {}, ...items));
   const cults = el("div", {}, ...CULTS.map((c, k) => {
@@ -957,10 +1047,7 @@ function drawTable() {
     wide("Power actions this round", "", power),
     el("div", { className: "full" }, el("h2", {}, "Cult tracks"), cults),
     wide("Pass tiles in this game", g.round === 6 ? "Nobody takes a new tile in the last round." : "", pass),
-    block("Round scoring", g.scoring.map((t, r) => {
-      const [now, later] = t.split("; "), cls = r + 1 === g.round ? "now" : r + 1 < g.round ? "gone" : "";
-      return el("li", {}, `${r + 1} `, chip(now, cls), r < 5 ? el("span", { className: "extra" }, "then ", rich(later)) : "");
-    })),
+    block("Round scoring", roundTiles()),
     chips("Favor tiles left", g.favorNames.map((n, f) => chip(`${g.favorsLeft[f]}× ${n}`, g.favorsLeft[f] ? "" : "gone"))),
     chips("Town tiles left", g.townNames.slice(0, g.extraTiles ? 8 : 5).map((n, f) => chip(`${g.townsLeft[f]}× ${n}`, g.townsLeft[f] ? "" : "gone"))),
     chips("What the icons mean", [...key.map(([id, n]) => el("span", { className: "chip" }, icon(id, n), " " + n)),
@@ -980,6 +1067,7 @@ document.addEventListener("keydown", e => {
   if (e.key.toLowerCase() !== "n" || e.repeat || e.ctrlKey || e.metaKey || e.altKey || document.querySelector("dialog[open]")) return;
   nextMove();
 });
+$("dealt").onchange = () => { $("seatIs").textContent = $("dealt").value.startsWith("auction=0") ? "Your seat" : "Your turn in the auction"; };
 const restart = () => call("/restart").catch(lost);
 // Nothing to lose before your first move or after the end.
 $("restart").onclick = () => g && g.undo && !g.over ? $("again").showModal() : restart();
@@ -992,7 +1080,7 @@ $("setup").onclose = () => {
   if ($("setup").returnValue !== "ok") return;
   const seed = $("seed").value;
   const seat = $("seat").value === "random" ? Math.floor(Math.random() * 4) : $("seat").value;
-  call(`/new?seat=${seat}&random=${$("random").checked ? 1 : 0}&extra=${$("extra").checked ? 1 : 0}&landscapes=${$("landscapes").checked ? 1 : 0}&map=${$("map").value || 0}${seed ? "&seed=" + seed : ""}`).catch(lost);
+  call(`/new?seat=${seat}&${$("dealt").value}&extra=${$("extra").checked ? 1 : 0}&landscapes=${$("landscapes").checked ? 1 : 0}&map=${$("map").value || 0}${seed ? "&seed=" + seed : ""}`).catch(lost);
 };
 (async function poll() {
   try {

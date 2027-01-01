@@ -47,7 +47,7 @@ that they need not be looked up again (the user, 29 Dec). Keep it up to date too
 | **big6** (31 Dec), 8 hours from that on small-maps' games on all maps and 5M positions that go on from games of people; the best judge on any board | `nets/big6/final.pt` | With its own 4: 51.6% ±0.9 against big5 (original, base game); against small-maps with everything new 54.4% ±1.3 on the original, 61% to 65% on the other real maps, 65.6% ±1.0 on unknown random boards. On one look 51.2% ±1.0 against big5 and even with small-maps: 47.4% ±1.1 on the original, 50.1% ±1.0 on random boards |
 | small3-now, -later, -both, -real (31 Dec), an hour each from small-maps: copies of how big6 judges positions now, after the best move, both, or both and the real result | `nets/small3-*/final.pt` | Against small-maps with everything new: 57% to 59% over four kinds of matches. At one table small3-real wins most when they compare their own 4. All kept as opponents for later networks |
 | **small3** (1 Jan), 4 hours from small3-real on 9.5M positions; the best there is, on one look and with its own 4 | `nets/small3/final.pt` | Against small-maps with everything new: on one look 55.4% ±1.1 on the original, 62% to 65% on all other boards; with its own 4 58.3% ±1.1 and 64% to 68%. At one table with auction starts it ends before big6 on one look 61.6% and 66.0% of the time (original, random boards; ±0.9), with its own 4 52.1% ±0.9 and 53.6% ±1.0. It ends before all others of the fixed group (`sh big/run-group.sh`), also in the base game |
-| style-plain, -towns, -areas, -winner, -leader (1 Jan), 66 minutes each from small3 on their own games, each with its own goal; only to play against | `nets/style-*/final.pt` | All end before small3 only 35% to 42% on one look and 26% to 29% with their own 4, style-plain with the usual goal too: that training cost it, not the goals. Against style-plain: towns (0.25 more a game), winner and leader about even, areas (2 more buildings) 46% |
+| style-plain, -towns, -areas, -winner, -leader (1 Jan), 66 minutes each from small3 on their own games, each with its own goal; only to play against | `nets/style-*/final.pt` | All end before small3 only 35% to 42% on one look and 26% to 29% with their own 4, style-plain with the usual goal too: that training cost it, not the goals (see "What we learned"). Against style-plain: towns (0.25 more a game), winner and leader about even, areas (2 more buildings) 46% |
 
 - `nets/small-tiles-first` is a run stopped after 33 minutes: it forgot the base game (44.4%).
 - **Small networks** (`.net`, `src/ai/net.rs`): 467k weights, run on the
@@ -195,6 +195,10 @@ the same as land.
 - Halfway a training the one look is much worse than at the end, while the judgement is
   already good: big6 on Fjords against small-maps 33.9% after 2 hours, 49.6% after 6. The
   steps are smaller then. Judge a run by its own 4 as well before stepping in.
+- **A strong small network gets weaker from the results of its own games** (1 Jan, `big/causes.py`):
+  with the settings of `run-styles.sh` small3 fell to 43% in 7 minutes. Let a stronger one judge instead
+  (`lessons.py`), or use `--remind 30` or steps of a tenth: both stayed level, neither clearly improved. Play a match after
+  10 minutes before letting such a run go on.
 - 5M positions from 70,000 games of people were not learned by heart (big6: a gap of 2%).
 
 ## Pitfalls

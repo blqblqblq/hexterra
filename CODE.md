@@ -14,6 +14,7 @@ Written 29 Dec 2026 from the code and the logs.
 | `src/data.rs` | every number: factions, round tiles, bonus cards, favor and town tiles |
 | `src/board.rs` | maps as 128-bit masks, `MAPS`, colours, bridges |
 | `src/builder.rs` | random boards: `random_map`, the rules in `flaw` (the real boards pass them), 5 ms per board on one thread; `big boards FILE` writes many to a file |
+| `src/auction.rs` | `Auction`: bids for the factions before a game, without a `State`; `Dealt`: how the four get on offer; `choice`: what a bot bids |
 | `src/moves.rs` | `Move` (4 bytes) and its text form |
 | `src/ai/plan.rs` | `plans`: every sensible complete decision (a `Plan`: action, conversions, follow-ups). `Payment::cover` finds at most three ways to pay for an action (`First`), four for Alchemists; since 30 Dec none that is simply worse than another (`payments_waste_nothing` tries them all) |
 | `src/ai/features.rs` | inputs of the small `.net` networks; its dense part is also input of the `.pt` ones |
@@ -33,6 +34,7 @@ Written 29 Dec 2026 from the code and the logs.
 | `big/boards.py` | what a network gets to know about a map: `Atlas`, tables on the card; `widen` |
 | `big/anymap.py` | turns a network that knows the original map by heart into one that takes the map as input |
 | `big/lessons.py` | trains a small network with what a big one thinks of positions now and one move later, and real results (small3) |
+| `big/causes.py` | short trainings with one change each, then matches: which part of a training does harm |
 | `big/play.py` | a network plays itself and saves games, without learning; `--boards --mix --quick` as in `live.py` |
 | `big/humans.py` | the monthly files of terra.snellman.net in a short form, without names |
 | `big/party.py` | up to four different networks at a table, each with its own goal: `A.pt B.pt,look=4,strong=10`; `--auction`, `--factions`, `--strongholds` (how often who builds it in round 1) |
@@ -276,11 +278,22 @@ positions; Python writes back the answers.
 
 `board.rs` serves `board.html` (built into the program: rebuild after a change) on
 port 7878. `GET /state` is everything as JSON and also the format of saved games;
-`POST /move /undo /new /restart /pause /next /persistent /hint /ask`. One thread,
+`POST /move /bid /undo /new /restart /pause /next /persistent /hint /ask`. One thread,
 `play_bots`, plays the bots. `Game::open` replays a saved game from its log text, so
-changing how moves are written breaks old games. "Extra tiles" and "landscapes" are
+changing how moves are written breaks old games. `Setup` is what a new game begins with. "Extra tiles" and "landscapes" are
 two separate boxes for a new game, both on by default (the user, 29 Dec); only here,
 not in training and matches.
+
+**Auction** (1 Jan 2027; on by default here only, `--auction pick|random|pair|none`): while
+`Game::in_auction`, `state` is the coming game with everyone at 20 points and nothing played, its
+seats are what is on offer, and `human` is the person's turn in the auction (`Setup::place`). The
+last bid sets `human` to the seat the person won and calls `State::start_with`; from there on it is a
+normal game. `auction_turn` lets the bots pick and bid: an offer is worth what the network
+expects that seat to end with (`outlook`, one look, everyone at 20) plus the points of the
+lowest step down, or 0 at once if that seat is over 40 points better than the worst. That ends within 1 or 2 points of `auction_points`. In `/state`, `auction` has
+`[player, offer, points]` per bid, where a player is a turn in the auction and an offer a
+seat; `Game::open` does them again, so undo goes back into the auction. `human` is the seat won, once
+it is over. Games from before have no `auction`.
 
 ## Tests
 
@@ -291,4 +304,6 @@ least 29 Dec (`kept.size() > 1`, not looked into yet). Per file:
 `rules` (55 tests, one small position per rule), `random` (whole random games with checks,
 also with extra tiles and landscapes), `replay` (two real games from Snellman's site),
 `styles` (goals, auction starts, several networks at a table), `human` (one real game rebuilt), `ai` (plans, `.net` networks, search), `big` (inputs, practice games, matches,
-`Memory`; without a graphics card), `wide` (all maps and random boards), `board` (maps, masks and random boards).
+`Memory`; without a graphics card), `wide` (all maps and random boards), `board` (maps, masks and random boards),
+`auction` (bids, bots that bid, starting with 0 points). In the board program itself (`--bin board`):
+saved games with and without an auction open again, and undo through the bids.

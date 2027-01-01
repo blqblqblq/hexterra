@@ -203,14 +203,33 @@
              one table with auction starts, 3,600 games per table, each pair +-1.2):
              - The training itself cost the most: `style-plain`, with the usual goal, ends before small3
                only 39% and 40% of the time on one look and 27% and 28% with its own 4. Not the
-               goals, so this says nothing bad about them. Probably because small3 learned from
-               big6's judgement and this was an hour on the results of its own games only, with
-               `--remind 0` (not tested apart).
+               goals, so this says nothing bad about them. Why: see the next point.
              - Against `style-plain` (original and random boards, one look, then own 4):
                towns 50.1, 50.7, 51.3, 50.2%, with 0.25 more towns per game: the style costs nothing.
                winner 48.8, 47.6, 51.1, 51.0%: even. leader 48.3, 50.6, 48.2, 48.6%: even or a bit less.
                areas 45.9, 45.5, 47.7, 46.6%: some 4 points weaker, for 2 more buildings in the area.
              Kept as opponents, but all are too weak to replace small3.
+             **Why the plain one got weaker** (the user asked, 1 Jan; `big/causes.py`, results in
+             `nets/results/why-weaker.txt`): seven trainings of 3,000 steps (7 minutes) with one change
+             each, then 600 games per kind of match against the network it began as. Mean of the original
+             map and new boards, +-1.2:
+             | Began as | Learned from | One look | Own 4 |
+             |---|---|---|---|
+             | small3-real | big6's judgement | 50.9 | 50.3 |
+             | small3-real | the real results, same positions | 50.7 | 43.7 |
+             | small3-real | real results, only where all played well from there (more games, too) | 49.4 | 48.5 |
+             | small3 | as style-plain did | 43.2 | 44.1 |
+             | small3 | that, with `--remind 30` | 48.8 | 50.8 |
+             | small3 | that, with steps of a tenth | 49.0 | 53.0 |
+             - Shown: real results as the target damage the judgement of a network that is this good already.
+               One result says little (error 86 squared points against 3.6 for big6's judgement) and includes
+               the odd moves of practice games. Too large steps for that, and nothing that held it back.
+             - Likely: learning to pick from its own judgement, which was getting worse, cost the one look.
+               Picks taught by big6 kept it level, but those tests began from another network.
+             - Not the cause: the goals, learning by heart (each position 1.4 times here), the positions or
+               auction starts (big6 as the teacher on the same ones did no harm).
+             - Not tested: odd moves apart, longer runs. None of the seven got clearly better: 53.0 is 2.4
+               times its error, the best of many numbers.
       4. [ ] The same styles without the loss (my idea, 1 Jan; not decided): let big6 judge with the goal
              of the style and learn from that with `lessons.py`, as small3 did. It should work at once for winner
              and leader; for towns and areas big6 does not know the extra points to come.
@@ -456,7 +475,7 @@
   - Ideas for big3: tell the network which players can found a town with one
     more move (like the outlook inputs for area), and start some practice games
     from positions in the user's saved games. Test on this game and the other two.
-- [ ] **Faction auction**, in the engine and on the board, so a bad faction at
+- [x] **Faction auction**, in the engine and on the board, so a bad faction at
       the start is made up for in points. Rules, from the user (26 Dec):
   - Four factions go up for auction. Three choices in the board's drop-down:
     each player picks one (the usual way), fully random, or random with only
@@ -489,6 +508,11 @@
     results, as big6 has not seen low starts either. Afterwards: does what it expects with
     0, 5, 10, 20 and 40 points fit how such games end, and is it still as good as small3
     in the normal game?
+  - Built 1 Jan for the board: `src/auction.rs`, how it works is in `CODE.md`. Small3 and big6 bid
+    in one look, and go to 0 at once for a faction over 40 points better than the worst (the user). Chosen while building: whoever is outbid waits until their turn around the table; an
+    offer held at 0 can't be taken; who picks first has seat 1 on offer. Not done: play the start
+    out to bid better, and the small3-auction training (about half of what small3 learned had
+    auction starts already).
   - Measure the user by their lead rather than by wins, without the bot's advice.
 
 ## Later
