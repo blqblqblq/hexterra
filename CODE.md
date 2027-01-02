@@ -176,6 +176,12 @@ The three kinds of extra tiles have one input: all in play or none.
 | `big/lessons.py` | a mix (`--mix now,later,real`) of a big network's judgement of a position, the same after the best move, and the result | small3 |
 | `ai train` | as the first, on the processor | the `.net` networks |
 
+- What a position learns (`teach` in `big.rs`), TD(lambda): the real points up to later positions of the game, and from there what
+  the judge expected. Only judged positions become lessons and count as such a later one: with `--sparse 60` about 7 of the 220
+  decisions of a game. `trace`^(decisions from here to the last judged position) is left of the real result: 0.96 (`LAMBDA`) up to
+  big5, 0.99 (`--trace`) in everything since small-tiles, so for big6 and big7. With 1 in 60 that is some 60% real on average, 30% in
+  the first quarter of a game and 90% in the last (worked out, 2 Jan). So who judges matters for judging too, not only for the one
+  look. Only the real result: rounds 1 to 3 after a forced stronghold. `lessons.py` does not use this but `--mix`.
 - `train.py --boards FILE` (with `--only-stock --from`): the saved games are on all maps, in
   the wide form (big6). Its log says per kind of map which part of the lead it explains, next
   to the network it began as and the one of `--beat`; its matches are on one look. It learns
