@@ -283,11 +283,22 @@ positions; Python writes back the answers.
 
 `board.rs` serves `board.html` (built into the program: rebuild after a change) on
 port 7878. `GET /state` is everything as JSON and also the format of saved games;
-`POST /move /bid /undo /bookmark /back /forget /new /restart /pause /next /persistent /chase /hint /ask /stop /review`, `GET /whole`. One thread,
+`POST /move /bid /undo /bookmark /back /forget /new /open /browse /quit /restart /pause /next /persistent /chase /hint /ask /stop /review`, `GET /whole /start /deal`. One thread,
 `play_bots`, plays the bots. `Game::open` replays a saved game from its log text, so
 changing how moves are written breaks old games. `Setup` is what a new game begins with. "Extra tiles" and "landscapes" are
 two separate boxes for a new game, both on by default (the user, 29 Dec); only here,
 not in training and matches.
+
+**Starting screen** (2 Jan 2027, the user): three ways in, import a replay, a game against bots, mirror a game. It is
+there while `Game::idle`; `/state` then only has `idle`, `maps`, `version` and `seed` (`told`), and the bots' thread
+waits. The program begins with it unless `--game` or an option for a new game is given. `BOTS` are the networks to
+choose from. `Shared::seated` is who plays now, with the thinking time; `bot=` and `think=` of `/new` and `/open` change
+it (`Shared::begin`, which starts a network without holding the game, 3 to 10 seconds). The one before stops by itself
+once nobody holds it. `/browse?kind=saved|bga` opens a file window of Windows (`CHOOSE`, a PowerShell script) because a
+page can't see the folder next to a saved page; `/open?file=` reads the file, for `.html` with `big/bga.py` and a
+second board of its own (`from_arena`). A finished game opens looking back. `/quit?save=NAME` writes
+`games/NAME.json`, never over another, and clears the bookmarks. `unsaved` in `/state` is whether the person did
+something since the game was opened (`Game::mark`): only then the page offers to save.
 
 **Bookmarks** (1 Jan 2027): `Game::bookmarks` holds whole copies of the game, only in memory: they
 stay with a new game and are gone when the program stops. `go_to` first keeps the place that is left
@@ -322,7 +333,8 @@ here") the page asks again by itself at every turn of the person (`follows` in `
 `Game` as it was before decision n of the finished game; `Review::whole` has all of it, for the graph. `Game::turns`
 puts entries that belong together in one decision (`decided`); only ending a turn is none. Nobody can play
 meanwhile (`options` is empty). `look_back` works out the advice, with `About::Played`: what was played is read as far as
-the best four. What was read for decisions before is kept in at most half of the memory. `Game::play_on` (`POST /resume`) goes on from there and keeps the finished game as a bookmark. In a
+the best four. Going on to the next decision (`on=1`, the right arrow) keeps the lines
+read from there on, as persistent thinking does; any other step begins anew (the user; `Review::since`). `Game::play_on` (`POST /resume`) goes on from there and keeps the finished game as a bookmark. In a
 mirrored game that sets `Game::resumed`: from then on the bots play the other seats (`Game::mirrors` is false; the
 page gets `mirror` as null and keeps it as `copy`). `Game::origin` has the finished game and that decision, for
 `to_origin` (`POST /origin`, "Back to analysis"); only in memory, so for a game opened from a file `--from FILE@MOVE` has to say it. Use `GET /whole` to save a game while it is open like this.
@@ -341,8 +353,8 @@ chosen. Always the usual rule for the second spade (the user).
 
 ### Games from Board Game Arena (2 Jan 2027)
 The user saves the page of the finished game with Ctrl+S ("Webpage, Complete"); the game is in
-`PAGE_files/terramystica.html`. **No program may fetch anything from that site** (its terms). Then, with a
-second board whose game may be lost (`board.exe --port 7901 --bot greedy`):
+`PAGE_files/terramystica.html`. **No program may fetch anything from that site** (its terms). The starting screen
+imports that page; by hand, with a second board whose game may be lost (`board.exe --port 7901 --bot greedy`):
 `big/.venv/Scripts/python.exe big/bga.py PAGE.html games/NAME.json --port 7901`, one second. Open the result
 with `--game` and a network: it has the evaluation and an opinion of every decision.
 - Its names of hexes are ours too since 2 Jan 2027, see `CLAUDE.md`.

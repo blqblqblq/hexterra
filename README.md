@@ -69,13 +69,20 @@ ahead. `src/lib.rs` has a complete example.
 
 ## Play on a board in the browser
 
-    cargo run --release --bin board -- --bot nets/run2/final.net
+    cargo run --release --bin board
 
-or with a network for the graphics card (see "The big networks" for what it needs):
+Then open http://localhost:7878. It begins with a screen to choose from:
 
-    cargo run --release --bin board -- --bot nets/small3/final.pt
+- **Import a replay**: a saved game, or the saved page of a finished game on Board Game
+  Arena. A finished game opens in the analysis, others go on where they were.
+- **New game against bots**: small3 or big6, and how many seconds they think per move.
+- **Mirror a game** that you play elsewhere, with advice.
 
-Then open http://localhost:7878. You play one seat against three bots. Click
+small3 and big6 run on the graphics card, see "The big networks" for what they need. Without
+one, `--bot nets/run2/final.net` adds a small network to the list. "Starting screen" at the
+top brings you back. It asks whether to save the game first, in the folder `games`.
+
+In a game against bots you play one seat. Click
 an outlined hex to see what you can do there. Moves you can only afford by
 converting first are offered with the conversions included. The page is served
 to this computer only. `--think 3` gives the bots three seconds per decision.
@@ -120,7 +127,7 @@ the number of the land hex in it. River hexes do not count; `R~B3` is the third 
 Once a game is over, press "Analyse this game", click anywhere on the graph of the evaluation,
 or press the left arrow. The board then shows that moment, and the graph of the whole game stays.
 The left and right arrow keys go one move back or forward, with Shift to the next one of
-your own; Escape closes it. "Play on from here" goes on with the game from that moment: you
+your own; Escape closes it. Going forward keeps what was read about that line; any other step starts anew. "Play on from here" goes on with the game from that moment: you
 play your own seat and the bots the others, and the finished game stays as a bookmark. "Back to analysis" returns to the move where you
 went on, and keeps what you played as a bookmark. At the top are the best four moves, which it keeps thinking about while
 you look, next to what was really played and how many points that cost. This works for
@@ -131,23 +138,23 @@ saved games and for games copied from elsewhere too. It needs bots with a networ
 The board can also follow a game of four with the base factions that you play on a
 site or at a table, if the others there are fine with a bot's advice:
 
-1. "New game", and tick "I enter all moves (mirror a game)".
+1. Choose "Mirror a game" on the starting screen.
 2. Copy the start: map, factions in turn order, which seat is yours, the points
    everyone starts with, the six round tiles, the seven pass tiles and the rule for the
    turn order. If that can't be, the form says why.
-   If the auction for the factions is still to come, choose that you enter it too: then the page
-   also says what every seat is worth by the bots' estimate, and what they would bid.
+   The form expects that the auction for the factions is still to come and that you enter it too;
+   if not, change that. With an auction the page also says what every seat is worth by the bots' estimate, and what they would bid.
 3. Enter every decision of all four players, in the order of the game; above the options is
    whose it is, also when someone may take power from a neighbour. N ends a turn.
 4. "Show best move" and, with a big network, the ? next to an option work for whoever is to decide, and "Show
    evaluation" for everyone. The bots never move by themselves.
 5. "Undo the last entry" takes back one click at a time, of any player.
 
-To keep such a game, save what http://localhost:7878/state says in a file; `--game FILE`
-opens it again. That works for games against bots too.
+"Starting screen" saves such a game if you want, and "Import a replay" opens it again; so
+does `--game FILE`. That works for games against bots too.
 
-A finished game on Board Game Arena (site in Dutch) can be turned into such a file: save its page
-with Ctrl+S, "Webpage, Complete", and see the top of `big/bga.py`.
+For a finished game on Board Game Arena (site in Dutch), save its page with Ctrl+S,
+"Webpage, Complete", and import that page. Keep the folder that comes with it next to it.
 
 ## Small networks, on the processor
 

@@ -180,6 +180,16 @@ dialog [hidden] { display:none; }
 #copy .rounds label { display:flex; gap:8px; align-items:center; }
 #copy .rounds select { flex:1; min-width:0; }
 #wrong { color:#f2a08f; font-weight:600; max-width:560px; }
+#start { max-width:1080px; margin:6vh auto 0; padding:0 16px 30px; }
+#start h1 { font-size:24px; font-weight:600; margin:0 0 16px; }
+.modes { display:grid; grid-template-columns:repeat(auto-fit,minmax(245px,1fr)); gap:14px; }
+.modes section { margin:0; padding:16px 18px; display:flex; flex-direction:column; gap:10px; }
+.modes h2 { font-size:17px; color:var(--ink); text-transform:none; letter-spacing:0; margin:0; }
+.modes p { margin:0; color:var(--dim); flex:1; }
+.modes .row { margin:0; }
+#startSays { min-height:1.5em; margin:14px 0 0; }
+.bad { color:#f2a08f; font-weight:600; }
+body.starting main, body.starting header > :not(b):not(#status), body:not(.starting) #start { display:none; }
 select, input { font:inherit; background:#2a333d; color:var(--ink); border:1px solid #3e4a56; border-radius:5px; padding:3px 6px; }
 </style>
 </head>
@@ -212,9 +222,22 @@ select, input { font:inherit; background:#2a333d; color:var(--ink); border:1px s
   <label id="pauseBox" title="The bots wait before every turn until you press Next move"><input type="checkbox" id="pause"> Bots step by step</label>
   <label id="persistentBox" hidden title="The bots share what they read, keep it during the game, and go on reading while you think. Show best move uses it too. Off: each decision starts anew, with only its own thinking time."><input type="checkbox" id="persistent"> <span id="persistentIs">Stronger opponents (persistent thinking)</span></label>
   <label id="chaseBox" hidden title="Normally a bot plays for its lead over the average of its opponents. With this on, an opponent counts more the further ahead it is expected to end: with expected scores of 160, 150 and 120 they count for 57%, 35% and 8%. Show best move then plays for that too."><input type="checkbox" id="chase"> <span id="chaseIs">Bots mind the leader</span></label>
-  <button id="undo">Undo my last move</button><button id="mark" title="Keep this moment, to come back to it as often as you like">Bookmark this turn</button><button id="restart" title="The same setup and seat again">Restart this game</button><button id="new">New game</button>
+  <button id="undo">Undo my last move</button><button id="mark" title="Keep this moment, to come back to it as often as you like">Bookmark this turn</button><button id="restart" title="The same setup and seat again">Restart this game</button><button id="new">New game</button><button id="home" title="Leave this game, to import a replay, play against bots or mirror a game">Starting screen</button>
   <div id="marks" hidden></div><button id="origin" class="main" hidden title="To the finished game, at the move where you chose to play on. What you played since stays as a bookmark">Back to analysis</button>
 </header>
+<div id="start">
+  <h1>What do you want to do?</h1>
+  <div class="modes">
+    <section><h2>Import a replay</h2><p>Look back at a finished game with the advice of a bot, or go on with one that you saved halfway.</p>
+      <label>Bot <select id="openBot" class="bot"></select></label>
+      <div class="row"><button id="openSaved" title="From the folder “games”">Saved game…</button><button id="openBga" title="Save the page of the finished game with Ctrl+S as “Webpage, Complete” first, and choose that page here">Board Game Arena page…</button></div></section>
+    <section><h2>New game against bots</h2><p>You play one seat, the bots play the other three.</p>
+      <div class="row"><button id="startBots" class="main">Set up a game</button></div></section>
+    <section><h2>Mirror a game</h2><p>For a game that you play somewhere else. You enter the moves of all four players, and a bot gives advice.</p>
+      <div class="row"><button id="startCopy" class="main">Set up the same game</button></div></section>
+  </div>
+  <p id="startSays" role="status"></p>
+</div>
 <main>
   <div>
     <section><svg id="board" role="group" aria-label="Board"></svg></section>
@@ -234,8 +257,9 @@ select, input { font:inherit; background:#2a333d; color:var(--ink); border:1px s
 </main>
 <dialog id="setup">
   <form method="dialog">
-    <h2>New game</h2>
-    <label title="For a game that you play somewhere else, in this browser or at a table. You enter the moves of all four players here, and the bots only give advice."><input type="checkbox" id="mirror"> I enter all moves (mirror a game)</label>
+    <h2 id="setupIs">New game against bots</h2>
+    <label><span id="whoIs">Bots</span> <select id="who" class="bot"></select></label>
+    <label class="bots" title="How long a bot reads ahead for each of its decisions. 0 is on instinct.">Thinking time of the bots <input id="think" type="number" min="0" max="600" step="any" value="1" required style="width:80px"> seconds per move</label>
     <label class="bots" title="In an auction, every faction comes with its seat in the turn order. Everyone starts with the points they bid: 40 at most, and less to take a faction from someone else. Whoever is outbid bids again.">Factions <select id="dealt"><option value="auction=1">Auction: each player picks one</option><option value="auction=2">Auction: four at random</option><option value="auction=3">Auction: at random, with one neighbouring pair</option><option value="auction=0">No auction: each player chooses</option><option value="auction=0&random=1">No auction: dealt at random</option></select></label>
     <label class="bots"><span id="seatIs">Your turn in the auction</span> <select id="seat"><option value="0">1 (starts)</option><option value="1">2</option><option value="2">3</option><option value="3">4</option><option value="random">Random</option></select></label>
     <label title="The bots learned to play on the original map. On the others they go by what holds anywhere: they play well, but their expected points are less exact.">Map <select id="map"></select></label>
@@ -255,8 +279,18 @@ select, input { font:inherit; background:#2a333d; color:var(--ink); border:1px s
       <h2>Turn order of the next round</h2>
       <label><select id="copyOrder"><option value="0">The order of passing</option><option value="1">Clockwise from whoever passes first</option></select></label>
     </div>
+    <p id="loads" role="status" hidden></p>
     <p id="wrong" role="alert" hidden></p>
     <div class="row"><button class="main" value="ok">Start</button><button value="cancel">Cancel</button></div>
+  </form>
+</dialog>
+<dialog id="leave">
+  <form method="dialog">
+    <h2>To the starting screen</h2>
+    <p id="leaveSays"></p>
+    <label id="leaveName">Name <input id="saveAs" maxlength="80" autocomplete="off" style="width:280px"></label>
+    <p id="leaveWrong" class="bad" role="alert" hidden></p>
+    <div class="row"><button class="main" value="save" id="leaveSave">Save and quit</button><button value="quit" id="leaveQuit">Discard and quit</button><button value="cancel" formnovalidate>Cancel</button></div>
   </form>
 </dialog>
 <dialog id="again">
@@ -326,6 +360,8 @@ function rich(text) {
 const chip = (text, cls = "") => el("span", { className: "chip " + cls }, rich(text));
 
 let g = null, picked = null, busy = false;
+/** What the program says while the starting screen is shown; there is no game then. */
+let idle = null;
 
 const R = 30, W = Math.sqrt(3) * R;
 const center = ([r, c]) => [W * (c + 0.5 + (r % 2) / 2) + 4, R * (1.5 * (r - g.top) + 1) + 4];
@@ -361,9 +397,26 @@ async function call(path, method = "POST") {
   const r = await fetch(path, { method });
   if (!r.ok) throw new Error("server said " + r.status);
   const next = await r.json();
-  if (next.hexes) take(next);
+  if (next.hexes || next.idle) take(next);
+}
+/** Asks for something that can go wrong: then the answer has an `error`. */
+async function request(path) {
+  const r = await fetch(path, { method: "POST" });
+  if (!r.ok && r.status !== 400) throw new Error("server said " + r.status);
+  return r.json();
 }
 function take(next) {
+  document.body.classList.toggle("starting", !!next.idle);
+  if (next.idle) {
+    if (idle) return;
+    [g, whole, picked, idle] = [null, null, null, next];
+    forgetAdvice();
+    $("status").textContent = "";
+    $("startSays").textContent = "";
+    listBots().catch(lost);
+    return;
+  }
+  idle = null;
   // A copied game that goes on here is like any other; only the form for a new one still uses the copy.
   next.copy = next.mirror;
   if (next.resumed) next.mirror = null;
@@ -699,16 +752,18 @@ function lookBack() {
   if (g.hints && !g.over && !hint) askHint("POST");
 }
 /** Goes to a decision, or with null back to the finished game. Key presses may come faster than answers. */
-let goal_at;
-async function goTo(k) {
+let goal_at, goal_on;
+/** With `on` it only goes on to the next one: then the program keeps the lines it read from there on. */
+async function goTo(k, on = false) {
+  goal_on = on && (goal_at === undefined || goal_on);
   goal_at = k;
   if (busy) return;
   busy = true;
   try {
     while (goal_at !== undefined) {
-      const at = goal_at;
+      const at = goal_at, next = goal_on;
       goal_at = undefined;
-      await call(at === null ? "/review" : `/review?at=${at}`);
+      await call(at === null ? "/review" : `/review?at=${at}${next ? "&on=1" : ""}`);
     }
   } catch (e) { goal_at = undefined; lost(); }
   busy = false;
@@ -720,7 +775,7 @@ function stepBy(d, mine) {
   const last = r.turns.length;
   let k = (goal_at ?? r.at) + d;
   while (mine && k >= 0 && k < last && r.turns[k][0] !== g.human) k += d;
-  if (k >= 0 && k <= last) goTo(k);
+  if (k >= 0 && k <= last) goTo(k, d > 0 && !mine);
 }
 /** The decision that a step of the graph shows, or the first one after it. */
 const turnOf = s => {
@@ -1334,9 +1389,13 @@ $("again").querySelector("form").onsubmit = e => { if (e.submitter.value === "ok
 
 // ---- the form for a new game
 
+/** Whether the form is about a game that is played elsewhere. */
+let copying = false;
 /** Shows what belongs to a game against bots, or to one that is played elsewhere. */
 function formKind() {
-  const copy = $("mirror").checked;
+  const copy = copying;
+  $("setupIs").textContent = copy ? "Mirror a game" : "New game against bots";
+  $("whoIs").textContent = copy ? "Bot that gives advice" : "Bots";
   document.querySelectorAll("#setup .bots").forEach(e => { e.hidden = copy; });
   $("copy").hidden = !copy;
   $("extraIs").textContent = copy ? "Extra town tiles" : "Extra tiles";
@@ -1348,7 +1407,7 @@ function formKind() {
 async function fillCopy() {
   const r = await fetch("/deal");
   if (!r.ok) throw new Error("server said " + r.status);
-  const all = await r.json(), from = g.copy || all.deal;
+  const all = await r.json(), old = g && g.copy, from = old || all.deal;
   const choice = (names, value, label) => {
     const s = el("select", { ariaLabel: label }, ...names.map((n, k) => el("option", { value: k }, n)));
     s.value = value;
@@ -1357,12 +1416,12 @@ async function fillCopy() {
   $("copySeats").replaceChildren(el("tr", {}, ...["Seat", "Faction", "Starts with", "This is you"].map(t => el("th", {}, t))), ...from.factions.map((f, k) => el("tr", {}, el("td", {}, String(k + 1)),
     el("td", {}, choice(all.factions.map(([n, c]) => `${n} (${TERRAIN[c]})`), f, `Faction of seat ${k + 1}`)),
     el("td", {}, el("input", { className: "points", inputMode: "numeric", value: from.points[k], style: "width:60px", ariaLabel: `Points of seat ${k + 1}` }), " points"),
-    el("td", {}, el("input", { type: "radio", name: "own", value: k, checked: k === (g.copy ? g.human : 0), ariaLabel: `You are seat ${k + 1}` })))));
+    el("td", {}, el("input", { type: "radio", name: "own", value: k, checked: k === (old ? g.human : 0), ariaLabel: `You are seat ${k + 1}` })))));
   $("copyRounds").replaceChildren(...from.rounds.map((t, k) => el("label", {}, String(k + 1), choice(all.rounds, t, `Tile of round ${k + 1}`))));
   $("copyCards").replaceChildren(...all.cards.map((n, k) => el("label", {}, el("input", { type: "checkbox", value: k, checked: from.cards.includes(k), onchange: countCards }), ` ${k + 1}. `, rich(n))));
-  $("copyOrder").value = g.copy && !g.passOrder ? 1 : 0;
-  $("copyAuction").value = g.copy && g.auction ? g.auction.dealt === "pick" ? 1 : 2 : 0;
-  $("copyPlace").value = g.copy && g.auction ? g.auction.place : 0;
+  $("copyOrder").value = old && !g.passOrder ? 1 : 0;
+  $("copyAuction").value = old && !g.auction ? 0 : old && g.auction.dealt !== "pick" ? 2 : 1;
+  $("copyPlace").value = old && g.auction ? g.auction.place : 0;
   copyKind();
   countCards();
 }
@@ -1379,47 +1438,132 @@ $("copyAuction").onchange = copyKind;
 const copied = what => [...document.querySelectorAll("#copy " + what)].map(e => e.value).join(",");
 const countCards = () => { $("copyCount").textContent = `${document.querySelectorAll("#copyCards input:checked").length} of 7`; };
 const boxes = () => `extra=${$("extra").checked ? 1 : 0}&landscapes=${$("landscapes").checked ? 1 : 0}&map=${$("map").value || 0}`;
-/** Begins a game played elsewhere, unless the server says what is wrong with it. */
-async function startCopy() {
+/** What the form says about a game played elsewhere. */
+function copyQuery() {
   const how = $("copyAuction").value, bids = how !== "0";
-  const r = await fetch(`/new?mirror=1&auction=${how}&seat=${bids ? $("copyPlace").value : copied("[name=own]:checked")}&${boxes()}&clockwise=${$("copyOrder").value}&factions=${copied("#copySeats select")}` +
-    `&points=${bids ? "20,20,20,20" : copied(".points")}&rounds=${copied("#copyRounds select")}&cards=${copied("#copyCards input:checked")}`, { method: "POST" });
-  const next = await r.json();
-  $("wrong").hidden = !next.error;
-  $("wrong").textContent = next.error || "";
-  if (next.error) return;
-  $("setup").close("copied");
-  take(next);
+  return `mirror=1&auction=${how}&seat=${bids ? $("copyPlace").value : copied("[name=own]:checked")}&${boxes()}&clockwise=${$("copyOrder").value}&factions=${copied("#copySeats select")}` +
+    `&points=${bids ? "20,20,20,20" : copied(".points")}&rounds=${copied("#copyRounds select")}&cards=${copied("#copyCards input:checked")}`;
 }
-// Sites for playing online hardly ever have the special landscapes.
-$("mirror").onchange = () => { $("landscapes").checked = !$("mirror").checked; formKind(); };
-$("setup").querySelector("form").onsubmit = e => {
-  if (!$("mirror").checked || e.submitter.value !== "ok") return;
-  e.preventDefault();
-  startCopy().catch(lost);
-};
-$("new").onclick = () => {
-  if (g) { $("map").replaceChildren(...g.maps.map(([, name], k) => el("option", { value: k }, name))); $("map").value = g.maps.findIndex(m => m[0] === g.map); }
-  // After a game from elsewhere the form begins with that one, to correct it.
-  const copy = !!g && !!g.copy;
-  $("mirror").checked = copy;
-  $("extra").checked = copy ? g.extraTiles : true;
-  $("landscapes").checked = copy ? g.landscapes : true;
-  formKind();
-  if (g) fillCopy().catch(lost);
-  $("setup").returnValue = ""; $("setup").showModal();
-};
-$("setup").onclose = () => {
-  if ($("setup").returnValue !== "ok") return;
+function botsQuery() {
   const seed = $("seed").value;
   const seat = $("seat").value === "random" ? Math.floor(Math.random() * 4) : $("seat").value;
-  call(`/new?seat=${seat}&${$("dealt").value}&${boxes()}${seed ? "&seed=" + seed : ""}`).catch(lost);
+  return `seat=${seat}&${$("dealt").value}&${boxes()}&think=${$("think").value}${seed ? "&seed=" + seed : ""}`;
+}
+/** The bots to choose from, with the one that plays now or else the first. */
+async function listBots() {
+  const r = await fetch("/start");
+  if (!r.ok) throw new Error("server said " + r.status);
+  const s = await r.json();
+  document.querySelectorAll("select.bot").forEach(list => {
+    list.replaceChildren(...s.bots.map(n => el("option", { value: n }, n)));
+    list.value = s.bots.includes(s.bot) ? s.bot : s.bots[0];
+  });
+  $("think").value = s.think;
+  return s.bot;
+}
+let playing = "";
+/** Starting a network takes some seconds, the first time. */
+const loading = name => name === playing ? "One moment…" : `Starting ${name}. This takes some seconds…`;
+async function openForm(copy) {
+  copying = copy;
+  const maps = (g || idle).maps;
+  $("map").replaceChildren(...maps.map(([, name], k) => el("option", { value: k }, name)));
+  $("map").value = g ? maps.findIndex(m => m[0] === g.map) : 0;
+  // After a game from elsewhere the form begins with that one, to correct it. Sites for
+  // playing online hardly ever have the special landscapes.
+  const old = copy && g && g.copy;
+  $("extra").checked = old ? g.extraTiles : true;
+  $("landscapes").checked = old ? g.landscapes : !copy;
+  $("loads").hidden = true;
+  formKind();
+  playing = await listBots();
+  if (copy) await fillCopy();
+  $("setup").showModal();
+}
+const setupButtons = on => $("setup").querySelectorAll("button").forEach(b => { b.disabled = !on; });
+$("setup").oncancel = e => { if (busy) e.preventDefault(); };
+$("setup").querySelector("form").onsubmit = async e => {
+  if (e.submitter && e.submitter.value === "cancel") return;
+  e.preventDefault();
+  if (busy) return;
+  busy = true;
+  setupButtons(false);
+  $("wrong").hidden = true;
+  $("loads").hidden = false;
+  $("loads").textContent = loading($("who").value);
+  try {
+    const next = await request(`/new?bot=${encodeURIComponent($("who").value)}&${copying ? copyQuery() : botsQuery()}`);
+    $("wrong").hidden = !next.error;
+    $("wrong").textContent = next.error || "";
+    if (!next.error) { $("setup").close(); take(next); }
+  } catch (e) { $("setup").close(); lost(); }
+  $("loads").hidden = true;
+  setupButtons(true);
+  busy = false;
+};
+$("new").onclick = () => { if (g) openForm(!!g.copy).catch(lost); };
+$("startBots").onclick = () => openForm(false).catch(lost);
+$("startCopy").onclick = () => openForm(true).catch(lost);
+
+// ---- the starting screen
+
+/** Lets the person choose a file, in a window of the computer itself, and opens it. */
+async function openFile(kind) {
+  if (busy) return;
+  busy = true;
+  const says = (text, bad) => { $("startSays").textContent = text; $("startSays").className = bad ? "bad" : ""; };
+  const buttons = on => document.querySelectorAll("#start button").forEach(b => { b.disabled = !on; });
+  buttons(false);
+  says("Choose the file in the window that opens…");
+  try {
+    playing = await listBots(), $("openBot").value = chosen || $("openBot").value;
+    const { file, error } = await request("/browse?kind=" + kind);
+    if (error) says(error, true);
+    else if (!file) says("");
+    else {
+      says(loading($("openBot").value));
+      const next = await request(`/open?bot=${encodeURIComponent($("openBot").value)}&file=${encodeURIComponent(file)}`);
+      if (next.error) says(next.error, true); else take(next);
+    }
+  } catch (e) { says(""); lost(); }
+  buttons(true);
+  busy = false;
+}
+let chosen = "";
+$("openBot").onchange = () => { chosen = $("openBot").value; };
+$("openSaved").onclick = () => openFile("saved");
+$("openBga").onclick = () => openFile("bga");
+
+/** Leaves the game. Asks what to do with it, or only whether it is meant, if there is nothing to save. */
+$("home").onclick = () => {
+  if (!g || busy) return;
+  const two = n => String(n).padStart(2, "0"), d = new Date();
+  const mine = !auctioning() && g.players[g.human] && g.players[g.human].faction;
+  $("saveAs").value = `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}-${(mine || "auction").toLowerCase().replace(/ /g, "-")}`;
+  const marks = g.bookmarks.some(b => !b.here && b.name !== "End of the game") ? " Your bookmarks go too." : "";
+  $("leaveSays").textContent = (g.unsaved ? "This game is not saved." : "Are you sure?") + marks;
+  $("leaveName").hidden = $("leaveSave").hidden = !g.unsaved;
+  $("leaveQuit").textContent = g.unsaved ? "Discard and quit" : "Quit";
+  $("leaveQuit").className = g.unsaved ? "" : "main";
+  $("leaveWrong").hidden = true;
+  $("leave").showModal();
+};
+$("leave").querySelector("form").onsubmit = async e => {
+  const how = e.submitter ? e.submitter.value : "cancel";
+  if (how === "cancel") return;
+  e.preventDefault();
+  try {
+    const next = await request("/quit" + (how === "save" ? "?save=" + encodeURIComponent($("saveAs").value) : ""));
+    $("leaveWrong").hidden = !next.error;
+    $("leaveWrong").textContent = next.error || "";
+    if (!next.error) { $("leave").close(); follow(false); take(next); }
+  } catch (e) { $("leave").close(); lost(); }
 };
 
 (async function poll() {
   try {
     if (g && hint && !hint.done && hint.version === g.version) await askHint("GET");
-    if (!busy) await call(g ? `/state?v=${g.version}&seed=${g.seed}` : "/state", "GET");
+    if (!busy) await call(g || idle ? `/state?v=${(g || idle).version}&seed=${(g || idle).seed}` : "/state", "GET");
   } catch (e) { lost(); }
   setTimeout(poll, 400);
 })();

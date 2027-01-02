@@ -15,8 +15,11 @@ use hexterra::board::*;
 use hexterra::data::*;
 use hexterra::*;
 use std::fmt::Write as _;
-use std::io::{BufRead, BufReader, Read, Write};
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
 use std::net::{TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -26,11 +29,16 @@ const PAGE: &str = include_str!("board.html");
 /// less often against the usual goal (`nets/results/goals-small3.txt`).
 const CHASE: f32 = 20.0;
 const USAGE: &str = "\
-board [options]        play in the browser against three bots
-  --bot NAME           `greedy` (default) or a trained network's file; for a big
-                       network BIG.pt, which picks the moves worth reading
-                       itself, or BIG.pt+SMALL.net, where the small one does
-  --think SECONDS      how long a network reads ahead per decision (default 1)
+board [options]        play in the browser against three bots, copy a game from
+                       elsewhere, or look back at one. Begins with a screen to
+                       choose from, unless --game or an option for a new game
+                       (map, tiles, landscapes, auction) is given
+  --bot NAME           `greedy` or a trained network's file; for a big network
+                       BIG.pt, which picks the moves worth reading itself, or
+                       BIG.pt+SMALL.net, where the small one does. Without it
+                       small3 and big6 are on the starting screen
+  --think SECONDS      how long a network reads ahead per decision (default 1);
+                       also on the starting screen
   --hint SECONDS       the longest \"Show best move\" may take. Without it there is
                        no limit: it reads on until you move, stop it, or its
                        memory of 2 GB is full
@@ -264,6 +272,8 @@ struct Review {
     turns: Arc<Vec<Turn>>,
     /// The decision that is shown; after the last one it is the end of the game.
     at: usize,
+    /// The one from which it came here by only going on to the next one.
+    since: usize,
 }
 impl Review {
     fn turn(&self) -> Option<&Turn> {
@@ -312,6 +322,10 @@ struct Game {
     /// The finished game that this one goes on from, and at which decision, to look
     /// at that again. Not in saved games.
     origin: Option<(Arc<Game>, usize)>,
+    /// The page shows the starting screen: there is no game now.
+    idle: bool,
+    /// What `mark` was when it was opened from a file, so that there is nothing to save.
+    kept: Option<u64>,
 }
 
 /// Advice for the person, worked out in the background.
@@ -372,16 +386,173 @@ impl Wanted {
     }
 }
 
+/// The networks to choose from on the starting screen.
+const BOTS: [(&str, &str); 2] =
+    [("small3", "nets/small3/final.pt"), ("big6", "nets/big6/final.pt")];
+
+/// Who plays, or thinks along.
+#[derive(Clone)]
+struct Seated {
+    /// As on the starting screen; empty before anyone was chosen.
+    name: String,
+    /// Without reading ahead.
+    bot: Bot,
+    /// Seconds per decision.
+    think: f64,
+}
+impl Seated {
+    fn new(name: &str, bot: Bot, think: f64) -> Seated {
+        let known = BOTS.iter().find(|(_, file)| *file == name);
+        Seated { name: known.map_or(name, |b| b.0).into(), bot, think }
+    }
+    fn plays(&self, threads: usize) -> Bot {
+        let budget = Budget::Time(Duration::from_secs_f64(self.think), threads);
+        let reads = self.think > 0.0 && matches!(self.bot, Bot::Net(..) | Bot::Big(..));
+        self.bot.clone().reading_ahead(reads.then_some(budget))
+    }
+}
+fn thinking(seconds: &str) -> Result<f64, String> {
+    let n = seconds.parse().map_err(|_| format!("not a number: {seconds}"))?;
+    match (0.0..=600.0).contains(&n) {
+        true => Ok(n),
+        false => Err("bots think for 0 to 600 seconds".into()),
+    }
+}
+
 struct Shared {
     game: Mutex<Game>,
     changed: Condvar,
-    bot: Bot,
+    /// Lock `game` first, if both are needed.
+    seated: Mutex<Seated>,
+    /// Who was there at the start, to choose again later.
+    first: Seated,
+    /// Held while a network is started, or a window to choose a file is open.
+    loading: Mutex<()>,
+    browsing: Mutex<()>,
+    /// Where games are saved.
+    folder: PathBuf,
     hint: Mutex<Option<Hint>>,
     /// The longest a hint may take, if there is a limit, and with how many threads.
     hint_time: Option<Duration>,
     threads: usize,
 }
 impl Shared {
+    fn new(game: Game, seated: Seated, hint_time: Option<Duration>, threads: usize) -> Shared {
+        Shared {
+            game: Mutex::new(game),
+            changed: Condvar::new(),
+            first: seated.clone(),
+            seated: Mutex::new(seated),
+            loading: Mutex::new(()),
+            browsing: Mutex::new(()),
+            folder: "games".into(),
+            hint: Mutex::new(None),
+            hint_time,
+            threads,
+        }
+    }
+    fn bot(&self) -> Bot {
+        self.seated.lock().unwrap().plays(self.threads)
+    }
+    /// Whoever `bot` and `think` in a query say, and otherwise whoever is there. Starting
+    /// a network takes a while, so never do this while holding the game.
+    fn seat(&self, query: &str) -> Result<Seated, String> {
+        let now = self.seated.lock().unwrap().clone();
+        let think = value(query, "think").map_or(Ok(now.think), thinking)?;
+        let name = match value(query, "bot") {
+            Some(name) => decode(name),
+            None => now.name.clone(),
+        };
+        if name == now.name {
+            return Ok(Seated { think, ..now });
+        }
+        if name == self.first.name {
+            return Ok(Seated { think, ..self.first.clone() });
+        }
+        let wanted = BOTS.iter().find(|b| b.0 == name);
+        let file = wanted.ok_or(format!("there is no bot called {name}"))?.1;
+        Ok(Seated { name, bot: Bot::parse(file)?, think })
+    }
+    /// Begins a new game, or opens a saved one, perhaps with another bot.
+    fn begin(&self, path: &str, query: &str) -> Result<(), String> {
+        let _one = self.loading.lock().unwrap();
+        // First what goes wrong at once.
+        let (setup, saved) = match path {
+            "/new" => (Some(new_setup(query)?), None),
+            _ => {
+                let file = decode(value(query, "file").ok_or("no file was chosen")?);
+                (None, Some((read_game(Path::new(&file))?, file)))
+            }
+        };
+        let open = |net| match (setup, &saved) {
+            (Some(setup), _) => Ok(Game::new(setup, net)),
+            (None, Some((text, file))) => {
+                Game::open(text, net).ok_or(format!("{file} is not a saved game"))
+            }
+            (None, None) => unreachable!(),
+        };
+        open(None)?;
+        let seated = self.seat(query)?;
+        let bot = seated.plays(self.threads);
+        let mut new = open(bot.mind().is_some().then_some(bot))?;
+        new.kept = saved.is_some().then(|| new.mark());
+        let mut game = self.game.lock().unwrap();
+        *self.seated.lock().unwrap() = seated;
+        game.put(new);
+        if saved.is_some() {
+            // Looks back at it, if it is over.
+            game.look_at(usize::MAX);
+        }
+        self.drop_hint();
+        self.changed.notify_all();
+        Ok(())
+    }
+    /// Back to the starting screen, perhaps after saving the game under a name.
+    fn quit(&self, query: &str) -> Result<(), String> {
+        let mut game = self.game.lock().unwrap();
+        if let Some(name) = value(query, "save") {
+            let whole = game.review.as_ref().map(|r| r.whole.clone());
+            self.save(decode(name).trim(), &describe(whole.as_deref().unwrap_or(&game)))?;
+        }
+        game.bookmarks.clear();
+        let setup = Setup { mirror: None, ..game.setup };
+        game.put(Game { idle: true, ..Game::new(setup, None) });
+        (game.paused, game.chase) = (false, false);
+        self.drop_hint();
+        self.changed.notify_all();
+        Ok(())
+    }
+    fn save(&self, name: &str, state: &str) -> Result<(), String> {
+        let fine = |c: char| c.is_alphanumeric() || " -_".contains(c);
+        if name.is_empty() || name.chars().count() > 80 || !name.chars().all(fine) {
+            return Err("a name can only have letters, digits, spaces, - and _".into());
+        }
+        let file = self.folder.join(format!("{name}.json"));
+        let write = || {
+            std::fs::create_dir_all(&self.folder)?;
+            std::fs::File::create_new(&file)?.write_all(state.as_bytes())
+        };
+        write().map_err(|e| match e.kind() {
+            ErrorKind::AlreadyExists => format!("there is a game called {name} already"),
+            _ => format!("{}: {e}", file.display()),
+        })
+    }
+    /// What the starting screen has to know.
+    fn describe_start(&self) -> String {
+        let now = self.seated.lock().unwrap().clone();
+        let there = BOTS.iter().filter(|b| Path::new(b.1).exists()).map(|b| b.0.to_string());
+        let mut all: Vec<String> = there.collect();
+        let first = &self.first.name;
+        if !first.is_empty() && !all.contains(first) {
+            all.push(first.clone());
+        }
+        format!(
+            "{{\"bots\":{},\"bot\":{},\"think\":{}}}",
+            list(all, |b| text(&b)),
+            text(&now.name),
+            now.think
+        )
+    }
     /// Starts working on a hint, unless the same one exists already. With an
     /// option, it is about that one, compared with the best others. Looking back at a
     /// game it compares what was played. A hint that was stopped goes on.
@@ -389,7 +560,7 @@ impl Shared {
         let game = self.game.lock().unwrap();
         let s = game.state;
         let Some(net) = game.net.clone().map(|net| game.aimed(net)) else { return };
-        if version != game.version || game.in_auction() || !game.enters() {
+        if version != game.version || game.idle || game.in_auction() || !game.enters() {
             return;
         }
         let (mut asked, mut most) = (vec![], self.hint_time);
@@ -467,13 +638,6 @@ impl Shared {
             played: h.played,
             most: h.most,
         })
-    }
-    /// There is room to go on after all.
-    fn reopen_hint(&self, stop: &Arc<AtomicBool>) {
-        let mut hint = self.hint.lock().unwrap();
-        if let Some(h) = hint.as_mut().filter(|h| Arc::ptr_eq(&h.stop, stop)) {
-            (h.end, h.took) = (None, None);
-        }
     }
     /// The person has seen enough of it.
     fn stop_hint(&self) {
@@ -578,7 +742,34 @@ impl Game {
             review: None,
             resumed: false,
             origin: None,
+            idle: false,
+            kept: None,
         }
+    }
+    /// A number for what happened in the game up to the person's last move, also while
+    /// looking back at it. What bots did since then is no loss.
+    fn mark(&self) -> u64 {
+        let g = self.review.as_ref().map_or(self, |r| &r.whole);
+        let mut h = DefaultHasher::new();
+        g.setup.seed.hash(&mut h);
+        describe_auction(g).hash(&mut h);
+        let last = g.history.last().map_or(0, |old| old.log);
+        let seat = g.log.get(last).map(|e| e.seat);
+        let own = g.log.iter().skip(last).take_while(|e| Some(e.seat) == seat);
+        g.log[..last].iter().chain(own).for_each(|e| (e.seat, &e.text).hash(&mut h));
+        h.finish()
+    }
+    /// Whether something would be lost by leaving: the person did something that is in
+    /// no file.
+    fn unsaved(&self) -> bool {
+        !self.history.is_empty() && self.kept != Some(self.mark())
+    }
+    /// Puts a new game in place of this one; the bookmarks stay.
+    fn put(&mut self, new: Game) {
+        let (version, paused) = (self.version + 1, self.paused);
+        let (persistent, chase) = (self.persistent, self.chase);
+        let bookmarks = std::mem::take(&mut self.bookmarks);
+        *self = Game { version, paused, persistent, chase, bookmarks, ..new };
     }
     /// Keeps the game as it is now, to go back to.
     fn bookmark(&mut self, left: bool) {
@@ -991,6 +1182,11 @@ impl Game {
     }
     /// Looks back at a decision of the finished game, or at its end.
     fn look_at(&mut self, at: usize) {
+        self.look_from(at, false);
+    }
+    /// The same; `on` if it goes on from the one before, one after the other.
+    fn look_from(&mut self, at: usize, on: bool) {
+        let before = self.review.as_ref().filter(|r| on && r.at < at).map(|r| r.since);
         let (whole, turns) = match &self.review {
             Some(r) => (r.whole.clone(), r.turns.clone()),
             None if !self.state.is_over() => return,
@@ -1006,7 +1202,7 @@ impl Game {
             Some(t) => (t.before, whole.log[..t.from].to_vec(), whole.steps[..t.steps].to_vec()),
             None => (whole.state, whole.log.clone(), whole.steps.clone()),
         };
-        self.review = Some(Review { whole, turns, at });
+        self.review = Some(Review { whole, turns, at, since: before.unwrap_or(at) });
         self.version += 1;
     }
     /// Back to the finished game.
@@ -1039,6 +1235,7 @@ impl Game {
     }
     /// Says so of a game that was opened from a file: then it is as after `play_on`.
     fn goes_on_from(&mut self, mut whole: Game, at: usize) -> bool {
+        whole.kept = Some(whole.mark());
         whole.look_at(at);
         let same = |r: &Review| {
             let from = r.turn()?.from;
@@ -1171,18 +1368,21 @@ fn main() {
 }
 
 fn run() -> Result<(), String> {
-    let (mut bot, mut think, mut port) = (Bot::Greedy, 1.0f64, 7878u16);
+    let (mut seated, mut think, mut port) = (Seated::new("", Bot::Greedy, 1.0), 1.0, 7878u16);
     let (mut hint, mut saved) = (None, None);
     let (mut extra, mut landscapes) = (true, true);
     let mut map = BASE_MAP;
     let mut auction = Some(Dealt::Picked);
     let mut from = None;
+    // Without any choice of a game the page begins with the starting screen.
+    let mut idle = true;
     let mut args = std::env::args().skip(1);
     while let Some(k) = args.next() {
         if k == "--help" {
             println!("{USAGE}");
             return Ok(());
         }
+        idle &= ["--bot", "--think", "--hint", "--port"].contains(&k.as_str());
         // Both were off before 30 December, so those options are still allowed.
         match k.as_str() {
             "--extra-tiles" | "--no-extra-tiles" => {
@@ -1198,8 +1398,8 @@ fn run() -> Result<(), String> {
         let v = args.next().ok_or(format!("{k} needs a value"))?;
         let bad = |_| format!("not a number: {v}");
         match k.as_str() {
-            "--bot" => bot = Bot::parse(&v)?,
-            "--think" => think = v.parse().map_err(|_| format!("not a number: {v}"))?,
+            "--bot" => seated = Seated::new(&v, Bot::parse(&v)?, 1.0),
+            "--think" => think = thinking(&v)?,
             "--hint" => hint = Some(Duration::from_secs(v.parse().map_err(bad)?)),
             "--game" => saved = Some(v),
             "--from" => from = Some(v),
@@ -1213,18 +1413,13 @@ fn run() -> Result<(), String> {
             _ => return Err(format!("unknown option: {k}")),
         }
     }
-    if !(0.0..=600.0).contains(&think) {
-        return Err("--think takes 0 to 600 seconds".into());
-    }
+    seated.think = think;
     let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
     let threads = threads.saturating_sub(2).max(1);
-    if think > 0.0 && matches!(bot, Bot::Net(..) | Bot::Big(..)) {
-        let budget = Budget::Time(Duration::from_secs_f64(think), threads);
-        bot = bot.reading_ahead(Some(budget));
-    }
+    let bot = seated.plays(threads);
     let listener =
         TcpListener::bind(("127.0.0.1", port)).map_err(|e| format!("port {port}: {e}"))?;
-    let net = bot.mind().is_some().then(|| bot.clone());
+    let net = bot.mind().is_some().then_some(bot);
     let open = |path: &str| {
         let text = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
         Game::open(&text, net.clone()).ok_or(format!("{path}: not a saved game"))
@@ -1243,10 +1438,12 @@ fn run() -> Result<(), String> {
                 loose: false,
                 mirror: None,
             };
-            Game::new(setup, net.clone())
+            Game { idle, ..Game::new(setup, net.clone()) }
         }
         Some(path) => open(&path)?,
     };
+    // One that goes on from another is a copy of what was on a board.
+    game.kept = from.is_none().then(|| game.mark());
     if let Some(from) = from {
         let (path, at) = from.rsplit_once('@').ok_or("--from takes FILE@MOVE")?;
         let at: usize = at.parse().map_err(|_| format!("not a number: {at}"))?;
@@ -1254,14 +1451,7 @@ fn run() -> Result<(), String> {
             return Err(format!("the game does not go on from move {at} of {path}"));
         }
     }
-    let shared = Arc::new(Shared {
-        game: Mutex::new(game),
-        changed: Condvar::new(),
-        bot,
-        hint: Mutex::new(None),
-        hint_time: hint,
-        threads,
-    });
+    let shared = Arc::new(Shared::new(game, seated, hint, threads));
     let worker = shared.clone();
     std::thread::spawn(move || play_bots(&worker));
     println!("Open http://localhost:{port} in your browser. Ctrl+C here stops the game.");
@@ -1289,8 +1479,15 @@ fn play_bots(shared: &Shared) {
     let mut rested = None;
     // What the memory was read for, see `Game::chase`.
     let mut chase = false;
+    // And by which network.
+    let mut reader = None::<Arc<Big>>;
     let mut game = shared.game.lock().unwrap();
     loop {
+        if game.idle {
+            (memory, rested, reader, read) = (None, None, None, Looked::default());
+            game = shared.changed.wait(game).unwrap();
+            continue;
+        }
         if game.review.is_some() {
             (memory, rested) = (None, None);
             game = look_back(shared, game, &mut read);
@@ -1306,11 +1503,17 @@ fn play_bots(shared: &Shared) {
             chase = game.chase;
             (memory, rested) = (None, None);
         }
-        let bot = game.aimed(shared.bot.clone());
+        let bot = game.aimed(shared.bot());
         let all = match &bot {
             Bot::Big(big, budget, set) => Some((big, *budget, *set)),
             _ => None,
         };
+        let same =
+            |(big, ..): &(&Arc<Big>, _, _)| reader.as_ref().is_some_and(|r| Arc::ptr_eq(r, big));
+        if !all.as_ref().is_some_and(same) {
+            (memory, rested) = (None, None);
+            reader = all.map(|a| a.0.clone());
+        }
         let big = all.filter(|_| game.persistent);
         let turn = !game.state.is_over() && !game.enters();
         // Without sharing only advice reads here, and only for the person's turn.
@@ -1368,54 +1571,45 @@ fn play_bots(shared: &Shared) {
     }
 }
 
-/// What was read about decisions of a finished game, the last one looked at first.
+/// What was read while looking back at a finished game.
 #[derive(Default)]
 struct Looked {
     /// Of which game and for which goal.
     of: Option<(Arc<Game>, bool)>,
-    list: Vec<(usize, Memory)>,
+    /// From which decision on.
+    read: Option<(usize, Memory)>,
 }
 
-/// Looking back at a game: works out the advice for the decision that is shown. What was
-/// read for the ones before is kept as long as there is room.
+/// Looking back at a game: works out the advice for the decision that is shown. Going on to
+/// the next one keeps what was read from there on; after any other step it starts anew.
 fn look_back<'a>(
     shared: &'a Shared,
     game: MutexGuard<'a, Game>,
-    read: &mut Looked,
+    looked: &mut Looked,
 ) -> MutexGuard<'a, Game> {
     let review = game.review.as_ref().expect("looking back");
     let same = |(whole, chase): &(Arc<Game>, bool)| {
         Arc::ptr_eq(whole, &review.whole) && *chase == game.chase
     };
-    if !read.of.as_ref().is_some_and(same) {
-        *read = Looked { of: Some((review.whole.clone(), game.chase)), list: vec![] };
+    if !looked.of.as_ref().is_some_and(same) {
+        *looked = Looked { of: Some((review.whole.clone(), game.chase)), read: None };
     }
     let (at, state) = (review.at, game.state);
-    let bot = game.aimed(shared.bot.clone());
+    if looked.read.as_ref().is_some_and(|(k, _)| !(review.since..=at).contains(k)) {
+        looked.read = None;
+    }
+    let bot = game.aimed(shared.bot());
     let (Bot::Big(big, _, set), Some(wanted)) = (&bot, shared.hint_wanted(game.version)) else {
         return shared.changed.wait(game).unwrap();
     };
     drop(game);
-    let list = &mut read.list;
-    let mut m = match list.iter().position(|(k, _)| *k == at) {
-        Some(k) => list.remove(k).1,
+    let mut m = match looked.read.take() {
+        Some((_, m)) => m,
         None => Memory::new(big, &state, *set, true),
     };
-    let all = positions_kept(set);
-    let others = |list: &[(usize, Memory)]| list.iter().map(|(_, m)| m.size()).sum::<usize>();
-    while others(list) > all / 2 {
-        list.pop();
-    }
-    loop {
-        // Those before only give way once this one needs all the room.
-        let end = wanted.work_out(shared, &mut m, big, &state, all - others(list));
-        if end != End::Full || list.is_empty() {
-            break;
-        }
-        list.clear();
-        shared.reopen_hint(&wanted.stop);
-    }
-    list.insert(0, (at, m));
+    m.follow(big, &state, true);
+    wanted.work_out(shared, &mut m, big, &state, positions_kept(set));
+    looked.read = Some((at, m));
     shared.game.lock().unwrap()
 }
 
@@ -1431,7 +1625,7 @@ fn auction_turn<'a>(
     // before the person bids: then it is ready, and can be shown.
     if game.bidding() && game.ends.is_none() && game.net.is_some() {
         drop(game);
-        let ends = outlook(&shared.bot, &state).map(|o| o.map(|[points, _]| points));
+        let ends = outlook(&shared.bot(), &state).map(|o| o.map(|[points, _]| points));
         game = shared.game.lock().unwrap();
         if game.version == version && game.state == state {
             game.ends = ends;
@@ -1452,7 +1646,7 @@ fn auction_turn<'a>(
         }
     } else {
         drop(game);
-        let bot = shared.bot.clone().reading_ahead(Some(Budget::Nodes(0)));
+        let bot = shared.bot().reading_ahead(Some(Budget::Nodes(0)));
         let plan = *t.choose(&bot, &state, rng);
         game = shared.game.lock().unwrap();
         if let (&[Move::PickFaction(f)], true) = (plan.moves(), game.version == version) {
@@ -1512,7 +1706,7 @@ fn answer(stream: TcpStream, shared: &Arc<Shared>, port: u16) -> std::io::Result
                 let game = shared.game.lock().unwrap();
                 let same =
                     number("v") == Some(game.version) && number("seed") == Some(game.setup.seed);
-                ("200 OK", JSON, if same { "{}".into() } else { describe(&game) })
+                ("200 OK", JSON, if same { "{}".into() } else { told(&game) })
             }
             // The finished game, while `/state` says how it was at some decision.
             ("GET", "/whole") => {
@@ -1524,6 +1718,19 @@ fn answer(stream: TcpStream, shared: &Arc<Shared>, port: u16) -> std::io::Result
                 shared.stop_hint();
                 ("200 OK", JSON, shared.describe_hint())
             }
+            ("GET", "/start") => ("200 OK", JSON, shared.describe_start()),
+            ("POST", "/browse" | "/open" | "/new" | "/quit") => {
+                let done = match path {
+                    "/browse" => shared.browse(value(query, "kind") == Some("bga")),
+                    "/quit" => shared.quit(query).map(|_| None),
+                    _ => shared.begin(path, query).map(|_| None),
+                };
+                match done {
+                    Ok(Some(file)) => ("200 OK", JSON, format!("{{\"file\":{}}}", text(&file))),
+                    Ok(None) => ("200 OK", JSON, told(&shared.game.lock().unwrap())),
+                    Err(why) => ("400 Bad Request", JSON, format!("{{\"error\":{}}}", text(&why))),
+                }
+            }
             ("GET", "/deal") => ("200 OK", JSON, describe_deal()),
             ("GET", "/hint") => ("200 OK", JSON, shared.describe_hint()),
             ("POST", "/hint" | "/ask") => {
@@ -1534,16 +1741,15 @@ fn answer(stream: TcpStream, shared: &Arc<Shared>, port: u16) -> std::io::Result
             }
             (
                 "POST",
-                "/move" | "/bid" | "/undo" | "/new" | "/restart" | "/pause" | "/next"
-                | "/persistent" | "/chase" | "/bookmark" | "/back" | "/forget" | "/review"
-                | "/resume" | "/origin",
+                "/move" | "/bid" | "/undo" | "/restart" | "/pause" | "/next" | "/persistent"
+                | "/chase" | "/bookmark" | "/back" | "/forget" | "/review" | "/resume" | "/origin",
             ) => {
                 let mut game = shared.game.lock().unwrap();
                 let before = game.version;
-                let mut wrong = None;
                 match path {
+                    _ if game.idle => {}
                     "/review" => match number("at") {
-                        Some(at) => game.look_at(at as usize),
+                        Some(at) => game.look_from(at as usize, number("on") == Some(1)),
                         None => game.end_review(),
                     },
                     "/resume" => {
@@ -1617,32 +1823,15 @@ fn answer(stream: TcpStream, shared: &Arc<Shared>, port: u16) -> std::io::Result
                         }
                     }
                     _ => {
-                        let setup = match path {
-                            "/restart" => Ok(Setup { loose: false, ..game.setup }),
-                            _ => new_setup(query),
-                        };
-                        match setup {
-                            Ok(setup) => {
-                                let (version, paused) = (game.version + 1, game.paused);
-                                let (persistent, chase) = (game.persistent, game.chase);
-                                let (net, bookmarks) =
-                                    (game.net.take(), std::mem::take(&mut game.bookmarks));
-                                let new = Game::new(setup, net);
-                                *game =
-                                    Game { version, paused, persistent, chase, bookmarks, ..new };
-                            }
-                            Err(why) => wrong = Some(why),
-                        }
+                        let (setup, net) = (Setup { loose: false, ..game.setup }, game.net.clone());
+                        game.put(Game::new(setup, net));
                     }
                 }
                 if game.version != before {
                     shared.drop_hint();
                 }
                 shared.changed.notify_all();
-                match wrong {
-                    Some(why) => ("400 Bad Request", JSON, format!("{{\"error\":{}}}", text(&why))),
-                    None => ("200 OK", JSON, describe(&game)),
-                }
+                ("200 OK", JSON, told(&game))
             }
             _ => ("404 Not Found", JSON, "{}".to_string()),
         }
@@ -1655,6 +1844,125 @@ fn answer(stream: TcpStream, shared: &Arc<Shared>, port: u16) -> std::io::Result
         body.len()
     )?;
     out.write_all(body.as_bytes())
+}
+
+// ------------------------------------------------------------ files of games
+
+/// A program that opens no window of its own.
+fn quiet(program: impl AsRef<std::ffi::OsStr>) -> Command {
+    #[allow(unused_mut)]
+    let mut c = Command::new(program);
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut c, 0x0800_0000);
+    c.stdin(Stdio::null());
+    c
+}
+
+/// Shows a window to choose a file, above all others, and prints what was chosen.
+const CHOOSE: &str = "\
+Add-Type -AssemblyName System.Windows.Forms
+[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false
+$d = New-Object System.Windows.Forms.OpenFileDialog
+$d.Title = $env:TITLE; $d.Filter = $env:FILTER; $d.InitialDirectory = $env:FOLDER
+if (!$env:FOLDER) { $d.InitialDirectory = (New-Object -ComObject Shell.Application).NameSpace('shell:Downloads').Self.Path }
+$top = New-Object System.Windows.Forms.Form -Property @{ TopMost = $true; ShowInTaskbar = $false; Opacity = 0; StartPosition = 'CenterScreen' }
+$top.Show(); $top.Activate()
+if ($d.ShowDialog($top) -eq 'OK') { [Console]::Write($d.FileName) }
+$top.Close()";
+
+impl Shared {
+    /// Lets the person choose a file. None if they chose nothing.
+    fn browse(&self, bga: bool) -> Result<Option<String>, String> {
+        if !cfg!(windows) {
+            return Err("this window is only there on Windows; start with --game FILE".into());
+        }
+        let _one = self.browsing.try_lock().map_err(|_| "the window to choose a file is open")?;
+        let folder = match std::path::absolute(&self.folder) {
+            Ok(folder) if !bga => folder,
+            _ => PathBuf::new(), // the one for downloads
+        };
+        let (title, filter) = match bga {
+            true => ("The saved page of a game on Board Game Arena", "Saved pages|*.html;*.htm"),
+            false => ("A saved game", "Saved games|*.json"),
+        };
+        let out = quiet("powershell.exe")
+            .args(["-NoProfile", "-STA", "-Command", CHOOSE])
+            .envs([("TITLE", title), ("FILTER", filter)])
+            .env("FOLDER", folder)
+            .output()
+            .map_err(|e| format!("the window to choose a file does not open: {e}"))?;
+        let file = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        match out.status.success() {
+            true => Ok((!file.is_empty()).then_some(file)),
+            false => Err("the window to choose a file does not open".into()),
+        }
+    }
+}
+
+/// The text of a saved game, or of what a saved page of Board Game Arena has in it.
+fn read_game(file: &Path) -> Result<String, String> {
+    let page = file.extension().is_some_and(|e| e.to_string_lossy().starts_with("htm"));
+    if page {
+        return from_arena(file);
+    }
+    std::fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))
+}
+
+/// Lets `big/bga.py` play the game of a saved page again, on a board of its own.
+fn from_arena(page: &Path) -> Result<String, String> {
+    struct Stopped(Child);
+    impl Drop for Stopped {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    let problem = |e: std::io::Error| format!("the page can't be read: {e}");
+    let free = TcpListener::bind(("127.0.0.1", 0)).and_then(|l| l.local_addr());
+    let port = free.map_err(problem)?.port();
+    let board = quiet(std::env::current_exe().map_err(problem)?)
+        .args(["--bot", "greedy", "--port", &port.to_string()])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn();
+    let _board = Stopped(board.map_err(problem)?);
+    let begin = Instant::now();
+    while TcpStream::connect(("127.0.0.1", port)).is_err() {
+        if begin.elapsed() > Duration::from_secs(10) {
+            return Err("the page can't be read: the board for it does not start".into());
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let out = std::env::temp_dir().join(format!("hexterra-{}.json", clock()));
+    let ran = quiet("big/.venv/Scripts/python.exe")
+        .arg("big/bga.py")
+        .args([page, &out])
+        .args(["--port", &port.to_string()])
+        .env("PYTHONUTF8", "1")
+        .output()
+        .map_err(problem)?;
+    let game = std::fs::read_to_string(&out);
+    let _ = std::fs::remove_file(&out);
+    match game {
+        Ok(text) if ran.status.success() => Ok(text),
+        _ => {
+            let said = String::from_utf8_lossy(&ran.stderr);
+            let last = said.lines().rev().find(|l| !l.trim().is_empty());
+            Err(format!("the page can't be read: {}", last.unwrap_or("no game came out")))
+        }
+    }
+}
+
+/// Undoes `encodeURIComponent`.
+fn decode(s: &str) -> String {
+    let (mut out, mut rest) = (vec![], s.as_bytes());
+    while let Some((&c, after)) = rest.split_first() {
+        let code = after.get(..2).filter(|_| c == b'%');
+        let code = code.and_then(|h| u8::from_str_radix(std::str::from_utf8(h).ok()?, 16).ok());
+        out.push(code.unwrap_or(c));
+        rest = &after[if code.is_some() { 2 } else { 0 }..];
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 /// What a query such as `seat=2&map=0` says about one thing.
@@ -1952,6 +2260,15 @@ fn describe_review(g: &Game) -> String {
     )
 }
 
+/// What the page gets: the game, or only that there is none yet.
+fn told(g: &Game) -> String {
+    if !g.idle {
+        return describe(g);
+    }
+    let maps = list(&MAPS, |m| format!("[\"{}\",{}]", m.key, text(m.name)));
+    format!("{{\"version\":{},\"seed\":{},\"idle\":true,\"maps\":{maps}}}", g.version, g.setup.seed)
+}
+
 fn describe(g: &Game) -> String {
     let (s, map) = (&g.state, g.state.map());
     let hexes = list(0..HEXES as u8, |h| {
@@ -2094,7 +2411,7 @@ fn describe(g: &Game) -> String {
     let log = list(&g.log, |e| format!("[{},{},{}]", e.seat, e.round, text(&e.text)));
     format!(
         "{{\"version\":{},\"seed\":{},\"human\":{},\"mover\":{},\"over\":{},\"round\":{},\
-         \"question\":{},\"undo\":{},\"hints\":{},\"asks\":{},\"paused\":{},\"persistent\":{},\"chase\":{},\"waits\":{},\"hexes\":{hexes},\"players\":{players},\
+         \"question\":{},\"undo\":{},\"unsaved\":{},\"hints\":{},\"asks\":{},\"paused\":{},\"persistent\":{},\"chase\":{},\"waits\":{},\"hexes\":{hexes},\"players\":{players},\
          \"options\":{options},\"log\":{log},\"steps\":{steps},\"order\":{:?},\"passOrder\":{},\"extraTiles\":{},\"landscapes\":{},\
          {HEX_NAMES},\"map\":\"{}\",\"top\":{},\"maps\":{},\
          \"scoring\":{},\"cards\":{},\"coins\":{:?},\"favorsLeft\":{:?},\"townsLeft\":{:?},\
@@ -2112,6 +2429,7 @@ fn describe(g: &Game) -> String {
             false => question(s),
         }),
         !g.history.is_empty(),
+        g.unsaved(),
         // The network has nothing to say about what to put up for auction.
         g.net.is_some() && !g.in_auction(),
         matches!(g.net, Some(Bot::Big(..))) && !g.in_auction(),
@@ -2190,7 +2508,9 @@ mod tests {
 
     /// What `/state` says, but for the version, which only goes up.
     fn told(g: &Game) -> String {
-        describe(g).split_once(',').unwrap().1.to_string()
+        let all = describe(g).split_once(',').unwrap().1.to_string();
+        // That only says whether it came from a file.
+        all.replace("\"unsaved\":true", "").replace("\"unsaved\":false", "")
     }
 
     #[test]
@@ -2551,14 +2871,7 @@ mod tests {
         }
         let bot = Bot::Big(big, Budget::Nodes(0), set);
         g.net = Some(bot.clone());
-        let shared = Arc::new(Shared {
-            game: Mutex::new(g),
-            changed: Condvar::new(),
-            bot,
-            hint: Mutex::new(None),
-            hint_time: None,
-            threads: 1,
-        });
+        let shared = Arc::new(Shared::new(g, Seated::new("test", bot, 0.0), None, 1));
         let worker = shared.clone();
         std::thread::spawn(move || play_bots(&worker));
         let lines = || -> f32 {
@@ -2598,6 +2911,22 @@ mod tests {
             shared.give_hint(version, None);
             until(&|| lines() > *read.last().unwrap());
         }
+        // Going on to the next one keeps the lines from there on, anything else does not.
+        let go = |at: usize, on: bool| {
+            let mut g = shared.game.lock().unwrap();
+            g.look_from(at, on);
+            shared.drop_hint();
+            let (version, since) = (g.version, g.review.as_ref().unwrap().since);
+            drop(g);
+            shared.give_hint(version, None);
+            until(&|| !shared.hint.lock().unwrap().as_ref().unwrap().best.is_empty());
+            (since, lines())
+        };
+        for (at, on, since) in [(50, false, 50), (51, true, 50), (50, false, 50), (51, false, 51)] {
+            let (from, first) = go(at, on);
+            assert!(from == since && (first > 100.0) == on, "{at}: {from}, {first}");
+            until(&|| lines() > 3000.0);
+        }
     }
 
     #[test]
@@ -2610,14 +2939,8 @@ mod tests {
                 }
             };
             g.human = 3;
-            let shared = Arc::new(Shared {
-                game: Mutex::new(g),
-                changed: Condvar::new(),
-                bot: Bot::Greedy,
-                hint: Mutex::new(None),
-                hint_time: Some(Duration::from_secs(1)),
-                threads: 1,
-            });
+            let seated = Seated::new("greedy", Bot::Greedy, 0.0);
+            let shared = Arc::new(Shared::new(g, seated, Some(Duration::from_secs(1)), 1));
             let worker = shared.clone();
             std::thread::spawn(move || play_bots(&worker));
             std::thread::sleep(Duration::from_millis(500));
@@ -2654,6 +2977,79 @@ mod tests {
         assert!(g.go_to(0) && g.chase);
         // Without a big network there is nothing to choose.
         assert!(describe(&g).contains("\"chase\":null"));
+    }
+
+    /// From the starting screen into every kind of game, and back to it.
+    #[test]
+    fn the_starting_screen_leads_to_games_and_back() {
+        let folder = std::env::temp_dir().join(format!("hexterra-test-{}", clock()));
+        let idle = Game { idle: true, ..Game::new(new_setup("").unwrap(), None) };
+        let seated = Seated::new("greedy", Bot::Greedy, 1.0);
+        let shared = Shared { folder: folder.clone(), ..Shared::new(idle, seated, None, 1) };
+        let now = || shared.game.lock().unwrap();
+        assert!(super::told(&now()).contains("\"idle\":true"));
+        // Against bots: saved halfway, and opened again.
+        let play = |steps: usize| {
+            let mut rng = Rng::new(7);
+            let mut g = now();
+            for _ in 0..steps {
+                if !g.state.is_over() {
+                    step(&mut g, &mut rng);
+                }
+            }
+            describe(&g).split_once("\"log\":").unwrap().1.to_string()
+        };
+        shared.begin("/new", "seat=1&auction=0&think=0.5&seed=3").unwrap();
+        assert!(!now().idle && !now().unsaved() && shared.seated.lock().unwrap().think == 0.5);
+        play(60);
+        assert!(now().unsaved());
+        // Names that could end up elsewhere, and a wrong one keeps the game.
+        for bad in ["", "..%2Fx", "a.b", "C%3Ax", "%5Cx"] {
+            assert!(shared.quit(&format!("save={bad}")).is_err() && !now().idle, "{bad}");
+        }
+        let log = now().log.len();
+        shared.quit("save=my%20g%C3%A1me").unwrap();
+        assert!(now().idle && now().log.is_empty() && now().bookmarks.is_empty());
+        let file = folder.join("my g\u{e1}me.json");
+        let open = format!("file={}", file.display().to_string().replace(' ', "%20"));
+        shared.begin("/open", &open).unwrap();
+        assert!(!now().idle && now().log.len() == log && !now().unsaved());
+        assert!(now().review.is_none());
+        // Bots that go on do not change that, another move of the person does.
+        while now().log.last().is_none_or(|e| e.seat != 2) {
+            play(1);
+        }
+        let begun = now().history.len();
+        let unsaved = now().unsaved();
+        while now().history.len() == begun {
+            assert_eq!(now().unsaved(), unsaved);
+            play(1);
+        }
+        assert!(now().unsaved());
+        // Played on it is another game, and never saved over the old one.
+        play(3000);
+        assert!(now().state.is_over() && now().unsaved());
+        assert!(shared.quit("save=my%20g%C3%A1me").unwrap_err().contains("already"));
+        shared.quit("save=over").unwrap();
+        // A finished one opens in the analysis, where there is nothing to save.
+        shared.begin("/open", &format!("file={}", folder.join("over.json").display())).unwrap();
+        assert!(now().review.is_some() && !now().unsaved());
+        now().look_at(50);
+        assert!(!now().unsaved());
+        assert!(now().play_on());
+        play(5);
+        assert!(now().unsaved());
+        shared.quit("").unwrap();
+        // What can't be opened changes nothing.
+        std::fs::write(folder.join("other.json"), "{}").unwrap();
+        for wrong in ["other.json", "nothing.json"] {
+            let query = format!("file={}", folder.join(wrong).display());
+            assert!(shared.begin("/open", &query).is_err() && now().idle);
+        }
+        for wrong in ["bot=nobody", "think=-1", "think=x", "mirror=1"] {
+            assert!(shared.begin("/new", wrong).is_err() && now().idle, "{wrong}");
+        }
+        std::fs::remove_dir_all(folder).unwrap();
     }
 
     /// The ones in `games/`, from before there were auctions, maps and so on too.
