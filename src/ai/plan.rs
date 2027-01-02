@@ -283,9 +283,18 @@ fn wanted(s: &State, seat: usize, color: u8) -> bool {
     all.filter(|&(i, p)| i != seat && !done(p)).any(|(_, p)| p.def().color == color)
 }
 
+/// Whether power is on offer now that there is no reason to decline: 1 for no points.
+/// With Cultists in the game taking it may help them, and Nomads may rather have a coin.
+pub fn free_power(s: &State) -> bool {
+    let Some(Pending::Leech { player, amount, coin }) = s.pending() else { return false };
+    let cultists = s.players().iter().any(|p| p.faction == CULTISTS);
+    !coin && !cultists && s.leech_gain(player as usize, amount) == 1
+}
+
 fn useful(s: &State, seat: usize, m: Move) -> bool {
     let p = &s.players()[seat];
     match m {
+        Move::Leech(false) => !free_power(s),
         Move::Transform { hex, color, build } => {
             let home = p.def().color;
             if color == home {

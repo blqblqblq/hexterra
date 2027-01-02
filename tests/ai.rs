@@ -3,7 +3,7 @@ use hexterra::ai::bot::*;
 use hexterra::ai::dataset::{self, Collect, Dataset, Fit};
 use hexterra::ai::features::*;
 use hexterra::ai::net::*;
-use hexterra::ai::plan::{plans, Plan};
+use hexterra::ai::plan::{free_power, plans, Plan};
 use hexterra::ai::search::*;
 use hexterra::ai::train::{self, self_play, Options, Play};
 use hexterra::*;
@@ -476,6 +476,52 @@ fn payments_waste_nothing() {
         }
     }
     assert!(seen > 1000 && mixed > 100, "{seen} payments, {mixed} mixed");
+}
+
+/// Power for no points is always taken, unless Cultists are in the game or Nomads can
+/// have a coin instead. Any other power may be declined.
+#[test]
+fn free_power_is_always_taken() {
+    let (mut rng, mut list) = (Rng::new(11), vec![]);
+    // Taken for free; the same with Cultists; with a coin; for points.
+    let mut seen = [0; 4];
+    for game in 0..600 {
+        let mut cfg = Config::new(4);
+        (cfg.landscapes, cfg.extra) = (true, Extra::ALL);
+        // Half of them with Nomads, or their coin would hardly ever come up.
+        cfg.factions = loop {
+            let all = random_factions(&mut rng);
+            if game % 2 == 0 || all.iter().any(|&f| data::FACTIONS[f as usize].name == "Nomads") {
+                break all;
+            }
+        };
+        let mut s = State::new(&cfg, &mut rng);
+        while !s.is_over() {
+            plans(&s, &mut list);
+            if let Some(Pending::Leech { player, amount, coin }) = s.pending() {
+                let gain = s.leech_gain(player as usize, amount);
+                let cultists = s.players().iter().any(|p| p.def().name == "Cultists");
+                let declines = list.iter().any(|p| p.moves() == [Move::Leech(false)]);
+                let accepts = list.iter().find(|p| p.moves() == [Move::Leech(true)]);
+                let kind = match gain {
+                    1 if coin => 2,
+                    1 if cultists => 1,
+                    1 => 0,
+                    _ => 3,
+                };
+                seen[kind] += 1;
+                assert_eq!(declines, kind != 0);
+                assert_eq!(free_power(&s), kind == 0);
+                assert!(accepts.is_some() || coin);
+                if kind == 0 {
+                    let (i, after) = (player as usize, &accepts.unwrap().after);
+                    assert!(list.len() == 1 && after.players()[i].vp == s.players()[i].vp);
+                }
+            }
+            s = list[rng.below(list.len())].after;
+        }
+    }
+    assert!(seen.iter().all(|&n| n > 10), "{seen:?}");
 }
 
 /// Ready power can be converted before passing. In the last round all of it is.

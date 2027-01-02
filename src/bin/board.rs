@@ -386,6 +386,9 @@ impl Wanted {
     }
 }
 
+/// Where games are saved.
+const GAMES: &str = "games";
+
 /// The networks to choose from on the starting screen.
 const BOTS: [(&str, &str); 2] =
     [("small3", "nets/small3/final.pt"), ("big6", "nets/big6/final.pt")];
@@ -445,7 +448,7 @@ impl Shared {
             seated: Mutex::new(seated),
             loading: Mutex::new(()),
             browsing: Mutex::new(()),
-            folder: "games".into(),
+            folder: GAMES.into(),
             hint: Mutex::new(None),
             hint_time,
             threads,
@@ -1063,7 +1066,8 @@ impl Game {
             return None;
         }
         self.decision = None;
-        if list.len() < 2 || start.players().iter().any(|p| p.faction == NONE) {
+        let only = list.len() < 2 && list.iter().any(|p| p.after == *s);
+        if only || start.players().iter().any(|p| p.faction == NONE) {
             return None;
         }
         let chosen = mind.shortlist(&start, &list, 12);
@@ -1287,7 +1291,9 @@ impl Game {
 fn decided(start: &State, s: &State, seat: usize, list: &[Plan]) -> bool {
     // Spades from cults right after passing still belong to it.
     let next_round = s.round != start.round && s.pending().is_none();
-    let elsewhere = s.is_over() || s.to_move() != seat || next_round;
+    // So is an answer to power on offer, also one that no bot would give.
+    let answered = matches!(start.pending(), Some(Pending::Leech { .. }));
+    let elsewhere = s.is_over() || s.to_move() != seat || next_round || answered;
     elsewhere || list.iter().any(|p| p.after == *s)
 }
 
@@ -1424,7 +1430,7 @@ fn run() -> Result<(), String> {
         let text = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
         Game::open(&text, net.clone()).ok_or(format!("{path}: not a saved game"))
     };
-    let mut game = match saved {
+    let mut game = match &saved {
         None => {
             let setup = Setup {
                 seed: clock() % 1_000_000_000,
@@ -1440,10 +1446,13 @@ fn run() -> Result<(), String> {
             };
             Game { idle, ..Game::new(setup, net.clone()) }
         }
-        Some(path) => open(&path)?,
+        Some(path) => open(path)?,
     };
-    // One that goes on from another is a copy of what was on a board.
-    game.kept = from.is_none().then(|| game.mark());
+    // A file from elsewhere is a copy of what was on a board, which may be gone soon.
+    let real = |p: &Path| p.canonicalize().ok();
+    let folder = saved.as_ref().and_then(|f| real(Path::new(f).parent()?));
+    let safe = folder.is_some() && folder == real(Path::new(GAMES));
+    game.kept = safe.then(|| game.mark());
     if let Some(from) = from {
         let (path, at) = from.rsplit_once('@').ok_or("--from takes FILE@MOVE")?;
         let at: usize = at.parse().map_err(|_| format!("not a number: {at}"))?;
