@@ -611,11 +611,11 @@
       (own 4: 45.0% and 44.4% +-1.0). So no reason for a long training with it: judging this way is slow, the
       gain is small, and with so few positions small3 gets worse. First a better big network (big7).
 
-## The best lambda, worked out rather than trained (the user likes this idea, 2 Jan 2027; not agreed yet)
-- [ ] From some 2,000 positions of different games, all rounds equally, let small3 play each on 100 times and keep its judgement
-      of every position on the way. The average of the 100 is what a position is worth. Each of those games also gives the target
+## The best lambda, worked out rather than trained (agreed with the user, 2 Jan 2027: after small4, to choose lambda for big8)
+- [ ] From some 2,000 positions of different games, all rounds equally, let small4 play each on 100 times and keep the judgement
+      of every position on the way, by the network that will judge big8's games (big7 or small4). The average of the 100 is what a position is worth. Each of those games also gives the target
       that the position would have had, for every lambda: which is closest on average, and does that differ per round?
-      Compare a target with the average of the other 99. A guess: under an hour of the card.
+      Compare a target with the average of the other 99, and square the misses. A guess: under an hour of the card.
       Measure apart: how far the judge is off on average, and how much luck there is, per round and per distance.
 - [ ] The catch: this finds the best lambda for a single lesson. Luck averages out over many lessons, mistakes of a judge do not,
       so in training the best is higher. So use it for the shape over the rounds and for which values to try, and then
