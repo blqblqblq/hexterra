@@ -298,7 +298,8 @@ once nobody holds it. `/browse?kind=saved|bga` opens a file window of Windows (`
 page can't see the folder next to a saved page; `/open?file=` reads the file, for `.html` with `big/bga.py` and a
 second board of its own (`from_arena`). A finished game opens looking back. `/quit?save=NAME` writes
 `games/NAME.json`, never over another, and clears the bookmarks. `unsaved` in `/state` is whether the person did
-something since the game was opened (`Game::mark`): only then the page offers to save.
+something since the game was opened (`Game::mark`): only then the page offers to save. Against bots the form begins
+with an auction of four random factions, a random turn in it and Fire & Ice side 2 (the user).
 
 **Bookmarks** (1 Jan 2027): `Game::bookmarks` holds whole copies of the game, only in memory: they
 stay with a new game and are gone when the program stops. `go_to` first keeps the place that is left

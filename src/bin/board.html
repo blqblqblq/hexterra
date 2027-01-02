@@ -260,8 +260,8 @@ select, input { font:inherit; background:#2a333d; color:var(--ink); border:1px s
     <h2 id="setupIs">New game against bots</h2>
     <label><span id="whoIs">Bots</span> <select id="who" class="bot"></select></label>
     <label class="bots" title="How long a bot reads ahead for each of its decisions. 0 is on instinct.">Thinking time of the bots <input id="think" type="number" min="0" max="600" step="any" value="1" required style="width:80px"> seconds per move</label>
-    <label class="bots" title="In an auction, every faction comes with its seat in the turn order. Everyone starts with the points they bid: 40 at most, and less to take a faction from someone else. Whoever is outbid bids again.">Factions <select id="dealt"><option value="auction=1">Auction: each player picks one</option><option value="auction=2">Auction: four at random</option><option value="auction=3">Auction: at random, with one neighbouring pair</option><option value="auction=0">No auction: each player chooses</option><option value="auction=0&random=1">No auction: dealt at random</option></select></label>
-    <label class="bots"><span id="seatIs">Your turn in the auction</span> <select id="seat"><option value="0">1 (starts)</option><option value="1">2</option><option value="2">3</option><option value="3">4</option><option value="random">Random</option></select></label>
+    <label class="bots" title="In an auction, every faction comes with its seat in the turn order. Everyone starts with the points they bid: 40 at most, and less to take a faction from someone else. Whoever is outbid bids again.">Factions <select id="dealt"><option value="auction=1">Auction: each player picks one</option><option value="auction=2" selected>Auction: four at random</option><option value="auction=3">Auction: at random, with one neighbouring pair</option><option value="auction=0">No auction: each player chooses</option><option value="auction=0&random=1">No auction: dealt at random</option></select></label>
+    <label class="bots"><span id="seatIs">Your turn in the auction</span> <select id="seat"><option value="0">1 (starts)</option><option value="1">2</option><option value="2">3</option><option value="3">4</option><option value="random" selected>Random</option></select></label>
     <label title="The bots learned to play on the original map. On the others they go by what holds anywhere: they play well, but their expected points are less exact.">Map <select id="map"></select></label>
     <label title="3 more town tiles, a pass tile for shipping and a round tile for temples. Of the bots only small-tiles and those after it have learned these."><input type="checkbox" id="extra" checked> <span id="extraIs">Extra tiles</span></label>
     <label title="Every faction can place one special landscape: a small building with a power of its own. Of the bots only small-tiles and those after it have learned these."><input type="checkbox" id="landscapes" checked> Special landscapes</label>
@@ -1468,7 +1468,9 @@ async function openForm(copy) {
   copying = copy;
   const maps = (g || idle).maps;
   $("map").replaceChildren(...maps.map(([, name], k) => el("option", { value: k }, name)));
-  $("map").value = g ? maps.findIndex(m => m[0] === g.map) : 0;
+  // The person's favourite against bots; games from elsewhere are mostly on the original map.
+  const map = g ? g.map : copy ? "original" : "fire-ice-2";
+  $("map").value = maps.findIndex(m => m[0] === map);
   // After a game from elsewhere the form begins with that one, to correct it. Sites for
   // playing online hardly ever have the special landscapes.
   const old = copy && g && g.copy;
