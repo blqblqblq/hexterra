@@ -19,4 +19,5 @@ pub mod party;
 pub mod plan;
 pub mod search;
 pub mod taste;
+pub mod towns;
 pub mod train;

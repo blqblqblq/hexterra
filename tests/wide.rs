@@ -58,7 +58,10 @@ fn games_on_all_maps() {
                 assert!(y.iter().all(|&y| y == if plane == 0 { 32 } else { 0 }));
             }
             let end = b.len() - 4;
-            assert_eq!(b[3 * SLOTS..end], a[3 * n..]);
+            let (towns, narrow) = (end - towns_with(SLOTS), a.len() - towns_with(n));
+            assert_eq!(b[3 * SLOTS..towns + n], a[3 * n..narrow + n]);
+            assert!(b[towns + n..towns + SLOTS].iter().all(|&y| y == 0));
+            assert_eq!(b[towns + SLOTS..end], a[narrow + n..]);
             assert_eq!(b[end..], map.to_le_bytes());
             plans(&s, &mut list);
             s = list[rng.below(list.len())].after;

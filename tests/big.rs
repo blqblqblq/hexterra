@@ -116,7 +116,7 @@ fn inputs_show_the_news() {
         while !s.is_over() {
             let seat = rng.below(4);
             encode(&s, seat, &mut x);
-            let news = &x[x.len() - NEWS..];
+            let news = &x[x.len() - NEWS - towns_with(land.len())..][..NEWS];
             assert!(!plain || news.iter().all(|&b| b == 0));
             let mut shore = 0;
             for k in 0..4 {
@@ -245,7 +245,10 @@ fn openings_are_forced() {
             real += out.chunks(RECORD).all(|x| {
                 let word =
                     |k: usize| i16::from_le_bytes([x[INPUT + 1 + 2 * k], x[INPUT + 2 + 2 * k]]);
-                let round = x[INPUT - NEWS - 8 - 88..].iter().position(|&b| b == 1).unwrap();
+                let round = x[INPUT - towns_with(LANDS) - NEWS - 8 - 88..]
+                    .iter()
+                    .position(|&b| b == 1)
+                    .unwrap();
                 round > 3 || [word(0), word(1)] == [word(8), word(9)]
             }) as u32;
         }
@@ -768,7 +771,10 @@ fn solo_games(again: f32, sparse: usize, rivals: usize, guests: bool, mix: bool)
                 .filter(|d| {
                     let word =
                         |k: usize| i16::from_le_bytes([d[INPUT + 1 + 2 * k], d[INPUT + 2 + 2 * k]]);
-                    let round = d[INPUT - NEWS - 8 - 88..].iter().position(|&b| b == 1).unwrap();
+                    let round = d[INPUT - towns_with(LANDS) - NEWS - 8 - 88..]
+                        .iter()
+                        .position(|&b| b == 1)
+                        .unwrap();
                     (4..6).contains(&round) && (0..2).all(|k| word(k) == word(8 + k))
                 })
                 .count();

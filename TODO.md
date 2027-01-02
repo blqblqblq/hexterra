@@ -585,6 +585,15 @@
     auction starts already).
   - Measure the user by their lead rather than by wins, without the bot's advice.
 
+## Big7 (2 Jan 2027, the user: keep the card busy while asleep)
+- [ ] Games by small3 on all maps, half of them with auction starts (`sh big/run-big7-games.sh`, about 4 hours), then
+      8 hours from big6 on those (`sh big/run-big7.sh`, log `nets/big7.log`, final matches included). Small3 plays better
+      than big6 by now, so its games can teach a big network more, as small1's did for big5 and small-maps' for big6.
+- [ ] New inputs about towns (`src/ai/towns.rs`), for the bridge that small3 misjudged. Afterwards: does big7 see that
+      bridge (the Swarmlings' A3-C3 in round 5: judged -13.7, really +9.1 +-0.8), and is it closer with `ONLY=grow` and `ONLY=town` of
+      `examples/blind.rs`?
+- [ ] Then small4 from small3 with big7 as the judge, as small3 from big6 (`run-small3*.sh`).
+
 ## Digging halfway with workers (the user, 2 Jan 2027)
 - [x] The bots could not do it, so neither could the advice. Now they can, one step at a time, when digging is
       upgraded twice: towards their own colour, or out of an opponent's colour (to block). Offered in 3.4% of all

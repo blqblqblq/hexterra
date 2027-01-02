@@ -20,6 +20,7 @@ Written 29 Dec 2026 from the code and the logs.
 | `src/ai/features.rs` | inputs of the small `.net` networks; its dense part is also input of the `.pt` ones |
 | `src/ai/big.rs` | everything of the `.pt` networks on the Rust side: inputs, options, practice games, matches, the link to Python |
 | `src/ai/taste.rs` | `Taste`: what a player is after: extra points per town or building in the area, the strongest opponents counting more, the chance of winning |
+| `src/ai/towns.rs` | inputs about towns (2 Jan 2027): how strong every group of buildings is, who can found a town or get another tile with one action |
 | `src/ai/digs.rs` | `Digs`: practice games in which a player must upgrade digging, and saves up for it first (`big solo --lessons --digs X`, `play.py --digs`) |
 | `src/ai/deeper.rs`, `examples/deeper.rs`, `big/deeper.py` | does a small network learn more from a big one that reads ahead (`study_all` in `search.rs`)? Positions judged both ways, then two short trainings and matches |
 | `src/ai/party.rs` | matches with several big networks at a table, with `big/party.py` |
@@ -87,7 +88,7 @@ Do not confuse them with the old small networks (`.net`), which run on the proce
   the existing ones, or it mixes up what was learned.
 
 ### Format of a position (`encode` in `src/ai/big.rs`, read by `tokens` in `model.py`)
-One byte per input, 710 in all on the original map (679 before 29 Dec, evening):
+One byte per input, 851 in all on the original map (710 before 2 Jan 2027, without the towns; 679 before 29 Dec, evening):
 
 | Bytes | What |
 |---|---|
@@ -101,12 +102,19 @@ One byte per input, 710 in all on the original map (679 before 29 Dec, evening):
 | 4 × 5 | news per player: holds card 9, carpet, landscape placed, could place it now, tiles of the town with the Swarmlings' one |
 | 11 | news shared: temple round tile now, next, later; card 9 free, its coins; town tiles 5, 6, 7 left; tiles in play, landscapes in play, clockwise |
 
+| 77 | towns, per hex: power of the group of buildings there (up to 31) + 32 x their number (up to 7); on an empty hex in reach of the player it looks from, of what a dwelling there would join |
+| 4 × 16 | towns, per player: see `TOWN_PLAYER` in `towns.rs` |
+
+Only networks with `towns` in their shape (big7) see those two; `grown(layout, towns=True)` adds them without changing any answer,
+`train.py --towns` does that. Why: networks up to small3 did not see what a bridge did for the Swarmlings' town with the landscape
+(off by over 20 points). `Task::Grow` lets Swarmlings practise that in a third of their games with landscapes and `--tries`.
+
 In a base game with the usual turn order the news is all zeros (`write_news`).
 The three kinds of extra tiles have one input: all in play or none.
 
-- `.pos` record, 755 bytes (724 before): input, 1 byte flags (1 = kept apart to judge by), 22
+- `.pos` record, 896 bytes (755 before 2 Jan 2027, 724 before 29 Dec): input, 1 byte flags (1 = kept apart to judge by), 22
   numbers of 16 bits (targets, in 64ths of a point; see `TARGETS` and `write`).
-- `.look` record, 1240 bytes (1209 before): input, flags, number of options, 12 options of 42
+- `.look` record, 1381 bytes (1240, 1209): input, flags, number of options, 12 options of 42
   bytes with their value (2 bytes each).
 - An option (`describe`): 8 move codes, 4 counts of conversions, 18 facts
   afterwards, 4 differences, 4 changed hexes. Move codes are in `code`:
@@ -120,7 +128,7 @@ The three kinds of extra tiles have one input: all in play or none.
 - Other sizes must change on both sides: `PER_PLAYER`, `SHARED` in `features.rs`
   and `model.py`. The small `.net` files depend on them too.
 
-- `.les` record, 788 bytes (only wide), from `solo --lessons`: as `.pos` with the real result as
+- `.les` record, 932 bytes (788 before 2 Jan 2027; only wide), from `solo --lessons`: as `.pos` with the real result as
   the target, then 10 numbers: every player's further points and the chance of winning as the
   big network sees them now, and the same after the best move (`Taught`, `learn_from` in
   `big.rs`). Bit 4 of the flags: everyone played well from here on, so the result counts.
@@ -131,8 +139,8 @@ The three kinds of extra tiles have one input: all in play or none.
   0-4 are `MAPS`, from 5 on the random boards of the file that `load_boards` read
   (128 bytes each: river, then the start of every colour). The last 2,000 (`HELD_BOARDS`) are
   only for games to judge by and for matches.
-- `big ... --wide` (`WIDE`): positions of all maps have one size, 723 bytes (records 768 and
-  1253): room for 80 land hexes, those left over as empty land, and the number of the map
+- `big ... --wide` (`WIDE`): positions of all maps have one size, 867 bytes (records 912 and
+  1397; before 2 Jan 2027 723, 768 and 1253): room for 80 land hexes, those left over as empty land, and the number of the map
   in 4 bytes at the end. Without it nothing changed. `widen` in `boards.py` makes wide ones
   of saved ones. Boards send the usual form, and `serve.py` widens it. From 1,024 positions in one question on (no board does that) it uses a `Scorer`: 5 times as fast.
 - `Atlas` works out per map, from land, river and colours: `pair`, what two hexes are to
@@ -248,7 +256,7 @@ The three kinds of extra tiles have one input: all in play or none.
 ## Programs and their copies
 
 `big/*.exe` are copies of the built `big` program, not in git. The first five
-have the old format (679, 724, 1209), the others the new one (710, 755, 1240).
+have the old format (679, 724, 1209), the others the one of 29 Dec (710, 755, 1240), except `big-towns.exe`.
 
 | Copy | Can do more than the one before | Used by |
 |---|---|---|
@@ -262,6 +270,7 @@ have the old format (679, 724, 1209), the others the new one (710, 755, 1240).
 | `big-human.exe` | `solo --human` | `run-small-maps-people.sh` |
 | `big-styles.exe` | `party`, `--taste`, `--starts` | everything from 31 Dec on |
 | `big-from.exe` | the goal `from=R`, later than `big-lessons.exe` | `party.py` with `from` |
+| `big-towns.exe` | 2 Jan 2027: inputs about towns (so another format: 851, 896, 1381), digging halfway, 1 power for no points is always taken | big7 and its games |
 | `big-lessons.exe` | `solo --lessons`; the first with the new rule for the second spade and the better payments | small3 |
 
 Use `--exe big/big-maps.exe` for matches (`--map NAME`, `--boards FILE`); it works for all networks, old ones too. Give a new copy its own name instead of
@@ -374,7 +383,7 @@ by side with `--test NAME`. Per file:
 `--lib` (forced tries and upgrades; not run by `--test NAME`), `rules` (55 tests, one small position per rule), `random` (whole random games with checks,
 also with extra tiles and landscapes), `replay` (two real games from Snellman's site),
 `styles` (goals, auction starts, several networks at a table), `human` (one real game rebuilt), `ai` (plans, `.net` networks, search), `big` (inputs, practice games, matches,
-`Memory`; without a graphics card), `wide` (all maps and random boards), `board` (maps, masks and random boards),
+`Memory`; without a graphics card), `wide` (all maps and random boards), `towns` (what networks are told about towns against the rules), `board` (maps, masks and random boards),
 `auction` (bids, bots that bid, starting with 0 points). In the board program itself (`--bin board`):
 saved games with and without an auction open again, undo through the bids, bookmarks, mirrored games
 (every seat decides, undo, saving, wrong set-ups), and all files in `games/` still open.

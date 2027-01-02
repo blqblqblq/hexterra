@@ -126,6 +126,10 @@ def widen(r, input, lands, number=0):
     """Positions of one map, and all that follows them in a record, in the form
     that is the same for all maps: `WIDE` in `src/ai/big.rs`."""
     n = len(r)
+    plain = 3 * lands + 479  # what was there before the towns, with a byte per land hex, came after it
+    if input > plain:
+        room = r.new_zeros(n, SLOTS - lands)
+        r, input = torch.cat([r[:, : plain + lands], room, r[:, plain + lands :]], 1), input + SLOTS - lands
     empty = r.new_zeros(n, 3, SLOTS - lands)
     empty[:, 0] = 4 * 8
     planes = torch.cat([r[:, : 3 * lands].view(n, 3, lands), empty], 2).flatten(1)

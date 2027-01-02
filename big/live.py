@@ -33,8 +33,8 @@ HELD_BOARDS = 2000  # as in `src/ai/big.rs`
 
 
 def news(layout, x):
-    """The news of all, which only the number of the map comes after."""
-    end = layout.input - 4 * (layout.atlas is not None)
+    """The news of all, before the towns and the number of the map."""
+    end = layout.input - 4 * (layout.atlas is not None) - layout.towns
     return x[:, end - NEWS_SHARED : end]
 
 

@@ -20,6 +20,7 @@ PER_PLAYER, SHARED = 87, 88
 PASSED = 58  # of a player: 1 if they have passed, or 2 for the first to pass, 3 ...
 OUTLOOK = 2  # per player: the largest area with one more building
 NEWS_PLAYER, NEWS_SHARED = 5, 11  # the extra tiles, special landscapes and turn order, see `big.rs`
+TOWN_PLAYER = 16  # how strong towns are and who can found one, see `towns.rs`; also a byte per land hex
 GROW, WIN, AREA, CULTS, SIZE = range(5)  # the answers per player
 SIZES = 10.0  # buildings per unit of SIZE
 
@@ -39,6 +40,7 @@ class Layout:
             d = json.loads(subprocess.run(ask, capture_output=True, text=True, check=True).stdout)
         self.input, self.record = d["input"], d["record"]
         self.option, self.most, self.decision = d["option"], d["most"], d["decision"]
+        self.towns = d.get("towns", 0)  # bytes about towns after the news; older programs don't have those
         self.lesson = d.get("lesson")  # `Taught` in big.rs; older programs don't have those
         self.lands = len(d["land"])
         rc = torch.tensor(d["land"], dtype=torch.float32)
@@ -265,10 +267,10 @@ class Sites(nn.Module):
 
 class BigNet(nn.Module):
     one_map = False  # with `maps`: whether all positions of a batch are on the same one, which saves much memory
-    def __init__(self, layout, dim=256, layers=8, heads=8, hidden=None, outlook=0, answers=2, chooses=False, far=False, order=False, news=False, maps=False):
+    def __init__(self, layout, dim=256, layers=8, heads=8, hidden=None, outlook=0, answers=2, chooses=False, far=False, order=False, news=False, maps=False, towns=False):
         super().__init__()
         self.shape = dict(dim=dim, layers=layers, heads=heads, hidden=hidden or 4 * dim)
-        self.shape.update(outlook=outlook, answers=answers, chooses=chooses, far=far, order=order, news=news, maps=maps)
+        self.shape.update(outlook=outlook, answers=answers, chooses=chooses, far=far, order=order, news=news, maps=maps, towns=towns)
         self.outlook = outlook
         self.slots = layout.slots  # hexes in a position, some of them perhaps empty
         self.lands = SLOTS if maps else layout.lands
@@ -305,6 +307,14 @@ class BigNet(nn.Module):
             self.news_shared = nn.Linear(NEWS_SHARED, dim, bias=False)
             for m in (self.landmarks, self.news_player, self.news_shared):
                 nn.init.zeros_(m.weight)
+        if towns:
+            # Of every hex the power and the buildings of its group, or for an empty one
+            # of what a dwelling would join; that adds up with the rest of the hex.
+            self.groups = nn.Embedding(2 * (32 + 8), dim)
+            self.town_player = nn.Sequential(nn.Linear(TOWN_PLAYER, dim), nn.GELU(), nn.Linear(dim, dim))
+            nn.init.zeros_(self.groups.weight)
+            nn.init.zeros_(self.town_player[2].weight)
+            nn.init.zeros_(self.town_player[2].bias)
         if chooses:
             nn.init.zeros_(self.chooser.score.weight)
             for m in (self.chooser.code, self.chooser.what):
@@ -338,15 +348,17 @@ class BigNet(nn.Module):
         p.copy_(p.amin(0).expand(4, -1).clone())
         p[:, PASSED] = 1
 
-    def grown(self, layout, far=False, order=False, news=False):
+    def grown(self, layout, far=False, order=False, news=False, towns=False):
         """The same network with the outlook as input, all five answers and the
         part that compares options. It starts out ignoring the first, with zeros
         for new answers and with every option equal. With `news` it also gets
         the extra tiles, special landscapes and turn order as inputs, which it
         ignores at first; new moves begin as what is most like them."""
         if self.shape.get("maps"):  # made from one that has all of it
-            new = BigNet(layout, **self.shape).to(self.place.device)
-            new.load_state_dict(self.state_dict())
+            towns = towns or self.shape.get("towns", False)
+            new = BigNet(layout, **{**self.shape, "towns": towns}).to(self.place.device)
+            # What is missing is only what begins without effect.
+            new.load_state_dict({**new.state_dict(), **self.state_dict()})
             return new
         new = BigNet(layout, **{**self.shape, "outlook": OUTLOOK, "answers": 5, "chooses": True,
                                  "far": far or self.shape.get("far", False),
@@ -496,6 +508,13 @@ class BigNet(nn.Module):
             each, rest = news[:, : 4 * NEWS_PLAYER], news[:, 4 * NEWS_PLAYER : 4 * NEWS_PLAYER + NEWS_SHARED]
             players = players + self.news_player(each.view(-1, 4, NEWS_PLAYER).to(players.dtype))
             shared = shared + self.news_shared(rest.to(shared.dtype))[:, None]
+        if self.shape.get("towns"):
+            at = 3 * s + 4 + len(self.scale) + 4 * OUTLOOK + 4 * NEWS_PLAYER + NEWS_SHARED
+            group, each = x[:, at : at + n].int(), x[:, at + s : at + s + 4 * TOWN_PLAYER]
+            empty = 40 * ((built & 7) == 0)
+            marks = self.groups(empty + (group & 31)) + self.groups(empty + 32 + (group >> 5))
+            hexes = hexes + marks.to(hexes.dtype) * (group > 0)[..., None]
+            players = players + self.town_player(each.reshape(-1, 4, TOWN_PLAYER).to(players.dtype) / 8)
         if self.shape.get("maps"):
             which = x[:, -4].long() + 256 * x[:, -3].long() + 65536 * x[:, -2].long()
             place, nears, real = self.sites(which[:1] if self.one_map else which)

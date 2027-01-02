@@ -536,6 +536,7 @@ def main():
     a.add_argument("--heads", type=int, default=8)
     a.add_argument("--far", action="store_true", help="also sees how many actions and spades away every hex is, see Far in model.py")
     a.add_argument("--order", action="store_true", help="also sees in which order players passed, which is the order of the next round")
+    a.add_argument("--towns", action="store_true", help="with --from: also sees how strong towns are and who can found one, see towns.rs")
     a.add_argument("--batch", type=int, default=512)
     a.add_argument("--rate", type=float, default=1e-3)
     a.add_argument("--decay", type=float, default=0.01)
@@ -645,7 +646,7 @@ def main():
         old = load(o.start_from, layout) if o.start_from else None
         beat = load(o.beat, layout) if o.beat else None
         if old:
-            net = old.grown(layout, far=o.far, order=o.order).train()
+            net = old.grown(layout, far=o.far, order=o.order, towns=o.towns).train()
         else:
             net = BigNet(layout, o.dim, o.layers, o.heads, outlook=OUTLOOK, answers=5, chooses=True, far=o.far, order=o.order).cuda()
             net.set_scale(quick.batch(200_000)[:, : layout.input])

@@ -441,7 +441,7 @@ impl Player {
             .count() as u8
     }
     #[inline(always)]
-    fn town_threshold(&self) -> u32 {
+    pub(crate) fn town_threshold(&self) -> u32 {
         7 - self.has_favor(FAVOR_TOWN6) as u32
     }
     #[inline(always)]
@@ -826,7 +826,7 @@ impl State {
         c as u8
     }
     /// Bridge sites already built on.
-    fn bridges_taken(&self) -> u128 {
+    pub(crate) fn bridges_taken(&self) -> u128 {
         let mut m = 0;
         for p in self.players() {
             // Land bridges are nobody else's business.
@@ -849,7 +849,7 @@ impl State {
         self.players().iter().fold(ADJ[h as usize], |m, p| m | p.across_bridges(bit))
     }
     #[inline(always)]
-    fn towns_remain(&self) -> bool {
+    pub(crate) fn towns_remain(&self) -> bool {
         self.towns_left.iter().any(|&t| t > 0)
     }
 
@@ -939,7 +939,7 @@ impl State {
         let c = self.cluster(i, shore);
         (c & p.towned == 0 && self.is_town(i, c)).then_some(c)
     }
-    fn river_sites(&self, i: usize) -> Mask {
+    pub(crate) fn river_sites(&self, i: usize) -> Mask {
         let p = &self.seats[i];
         if !p.is(MERMAIDS) || p.all.count_ones() < 3 || !self.towns_remain() {
             return 0;

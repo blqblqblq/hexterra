@@ -16,6 +16,7 @@ use super::net::*;
 use super::plan::{plans, Plan};
 use super::search::{pick, study, Budget, Settings};
 use super::taste::Taste;
+use super::towns::{can_grow, write_towns, TOWN_PLAYER};
 use super::train::Play;
 use crate::board::*;
 use crate::data::*;
@@ -47,11 +48,16 @@ const OUTLOOK: usize = 2;
 const NEWS_PLAYER: usize = 5;
 const NEWS_SHARED: usize = 11;
 pub const NEWS: usize = 4 * NEWS_PLAYER + NEWS_SHARED;
+/// How strong groups of buildings are and who can found a town, after the news: a byte
+/// per land hex and some per player, see `towns.rs`. Older networks leave it out.
+pub const fn towns_with(lands: usize) -> usize {
+    lands + 4 * TOWN_PLAYER
+}
 /// Bits of the ground: the special landscape is here, or on a river next to it.
 const HERE: u8 = 64;
 const SHORE: u8 = 128;
 /// The planes, every player's home colour (7 for none), the dense inputs, the
-/// outlook of every player, the news.
+/// outlook of every player, the news, the towns.
 pub const INPUT: usize = input_with(LANDS);
 /// Those sizes are for the original map. Matches and boards take the others as
 /// well.
@@ -86,7 +92,7 @@ pub(super) fn boards_for(judging: bool) -> std::ops::Range<usize> {
     }
 }
 const fn input_with(lands: usize) -> usize {
-    PLANES * lands + 4 + DENSE + 4 * OUTLOOK + NEWS
+    PLANES * lands + 4 + DENSE + 4 * OUTLOOK + NEWS + towns_with(lands)
 }
 
 /// A map and the format of positions on it, for the Python side.
@@ -98,9 +104,10 @@ pub fn layout(map: u32) -> String {
     let wide = WIDE.load(Ordering::Relaxed);
     let slots = if wide { SLOTS } else { m.land.count_ones() as usize };
     format!(
-        "{{\"input\":{},\"record\":{},\"option\":{OPTION},\"most\":{MOST},\"decision\":{},\"lesson\":{},\
+        "{{\"input\":{},\"towns\":{},\"record\":{},\"option\":{OPTION},\"most\":{MOST},\"decision\":{},\"lesson\":{},\
          \"slots\":{slots},\"map\":{map},\"start\":{:?},\"land\":{:?},\"river\":{:?},\"bridges\":{:?}}}",
         input_on(map),
+        towns_with(slots),
         record_on(map),
         decision_on(map),
         record_on(map) + 2 * MORE,
@@ -138,7 +145,7 @@ const CLOSE_LOOK: f32 = 10.0;
 pub fn encode(s: &State, seat: usize, out: &mut [u8]) {
     let map = s.map();
     // The number of the map is no room for another hex.
-    let lands = ((out.len() - input_with(0)) / PLANES).min(SLOTS);
+    let lands = ((out.len() - input_with(0)) / (input_with(1) - input_with(0))).min(SLOTS);
     let (planes, rest) = out.split_at_mut(PLANES * lands);
     let (ground, rest2) = planes.split_at_mut(lands);
     let (built, reach) = rest2.split_at_mut(lands);
@@ -203,8 +210,11 @@ pub fn encode(s: &State, seat: usize, out: &mut [u8]) {
             Bits(ADJ[p.landscape as usize] & map.land).for_each(|h| ground[index(h)] |= SHORE);
         }
     }
-    let (news, number) = news.split_at_mut(NEWS);
+    let (news, towns) = news.split_at_mut(NEWS);
     write_news(s, seat, news);
+    let (towns, number) = towns.split_at_mut(towns_with(lands));
+    let (hexes, each) = towns.split_at_mut(lands);
+    write_towns(s, seat, index, hexes, each);
     number.copy_from_slice(&s.map_number().to_le_bytes()[..number.len()]);
 }
 
@@ -472,6 +482,9 @@ enum Task {
     Town(u8),
     /// Place the special landscape, as soon as it can from this round on.
     Landscape(u8),
+    /// The Swarmlings: get the town with their landscape one action away from another
+    /// tile, which networks up to small3 did not see the use of.
+    Grow(u8),
 }
 #[derive(Clone, Copy)]
 struct Try {
@@ -482,6 +495,12 @@ struct Try {
 impl Try {
     /// For `share` of the games that have something new.
     fn draw(cfg: &Config, share: f32, rng: &mut Rng) -> Option<Try> {
+        let swarm = cfg.factions.iter().position(|&f| f == SWARMLINGS);
+        if let Some(seat) = swarm.filter(|_| cfg.landscapes && share > 0.0) {
+            if rng.below(3) == 0 {
+                return Some(Try { seat, task: Task::Grow(1 + rng.below(6) as u8) });
+            }
+        }
         let tiles = cfg.extra != Extra::default();
         if !(tiles || cfg.landscapes) || rng.below(1000) as f32 >= 1000.0 * share {
             return None;
@@ -500,8 +519,10 @@ impl Try {
     }
 
     /// Whether this plan of the player in `seat` does what must be done.
-    fn done(&self, p: &Plan) -> bool {
+    fn done(&self, s: &State, p: &Plan) -> bool {
         match self.task {
+            // Nothing that was ready before.
+            Task::Grow(_) => can_grow(&p.after, self.seat) && !can_grow(s, self.seat),
             Task::Card(_) => {
                 let card = [Move::PickBonus(BONUS_SHIP_VP), Move::Pass(BONUS_SHIP_VP)];
                 p.moves().iter().any(|m| card.contains(m))
@@ -513,7 +534,16 @@ impl Try {
 
     /// The plans that remain, or `None` for all of them.
     fn allowed(&self, s: &State, plans: &[Plan]) -> Option<Vec<usize>> {
-        if s.to_move() != self.seat || !plans.iter().any(|p| self.done(p)) {
+        if s.to_move() != self.seat {
+            return None;
+        }
+        if let Task::Grow(from) = self.task {
+            // Looking at every plan takes a while, and without a town there is no use.
+            if s.round < from || s.players()[self.seat].towned == 0 || can_grow(s, self.seat) {
+                return None;
+            }
+        }
+        if !plans.iter().any(|p| self.done(s, p)) {
             return None;
         }
         // The same kind of choice, made differently. When to pass or found a
@@ -521,14 +551,14 @@ impl Try {
         let other = |m: &Move| match self.task {
             Task::Card(_) => matches!(m, Move::PickBonus(_) | Move::Pass(_)),
             Task::Town(_) => matches!(m, Move::TakeTown(_)),
-            Task::Landscape(_) => true,
+            Task::Landscape(_) | Task::Grow(_) => true,
         };
         if let Task::Card(from) | Task::Landscape(from) = self.task {
             if s.round < from {
                 return None;
             }
         }
-        let keep = |p: &Plan| self.done(p) || !p.moves().iter().any(other);
+        let keep = |p: &Plan| self.done(s, p) || !p.moves().iter().any(other);
         Some((0..plans.len()).filter(|&k| keep(&plans[k])).collect())
     }
 }
@@ -1418,7 +1448,8 @@ impl Game {
 
     /// Before a move is made: is it what someone had to do?
     fn tried(&mut self, k: usize) {
-        let done = |x: &Try| x.seat == self.state.to_move() && x.done(&self.options[k]);
+        let done =
+            |x: &Try| x.seat == self.state.to_move() && x.done(&self.state, &self.options[k]);
         if self.task.as_ref().is_some_and(done) {
             (self.task, self.cut) = (None, true);
         }
@@ -2523,7 +2554,7 @@ mod tests {
     #[test]
     fn new_things_are_tried() {
         let (mut rng, mut t) = (Rng::new(5), Thinker::default());
-        let (mut kinds, mut tried, mut asked) = ([0; 4], [0; 3], [0; 3]);
+        let (mut kinds, mut tried, mut asked) = ([0; 4], [0; 4], [0; 4]);
         for _ in 0..600 {
             let cfg = mixed(random_factions(&mut rng), &mut rng);
             kinds[(cfg.extra == Extra::ALL) as usize + 2 * cfg.landscapes as usize] += 1;
@@ -2535,6 +2566,7 @@ mod tests {
                 Task::Card(_) => 0,
                 Task::Town(_) => 1,
                 Task::Landscape(_) => 2,
+                Task::Grow(_) => 3,
             };
             asked[kind] += 1;
             let mut s = State::new(&cfg, &mut rng);
@@ -2545,10 +2577,10 @@ mod tests {
                     t.plans = some.iter().map(|&k| t.plans[k]).collect();
                     // With the card or the town a choice of the other kind is
                     // all that goes.
-                    assert!(kind != 2 || t.plans.iter().all(|p| task.done(p)));
+                    assert!(kind < 2 || t.plans.iter().all(|p| task.done(&s, p)));
                 }
                 let plan = t.plans[rng.below(t.plans.len())];
-                if task.seat == s.to_move() && task.done(&plan) {
+                if task.seat == s.to_move() && task.done(&s, &plan) {
                     tried[kind] += 1;
                     break;
                 }
@@ -2560,7 +2592,7 @@ mod tests {
             assert!((*n as i32 - want).abs() < 50, "{kinds:?}");
         }
         assert!(
-            tried[0] * 10 > asked[0] * 5 && tried[2] * 10 > asked[2] * 5,
+            tried[0] * 10 > asked[0] * 5 && tried[2] * 10 > asked[2] * 5 && asked[3] > 10,
             "{tried:?} {asked:?}"
         );
     }

@@ -1244,6 +1244,10 @@ fn breeding_ground() {
     go(&mut early, up("E3", TRADING));
     assert_eq!(early.pending(), None, "not without the Breeding Ground");
     let before = s.players()[0];
+    let told = |s: &State| hexterra::ai::towns::of_player(s, 0);
+    // 13 power and 6 buildings; the landscape alone brings a tile for the group.
+    let x = told(&s);
+    assert_eq!((&x[..4], &x[11..]), (&[13, 6, 0, 7][..], &[0, 0, 0, 1, 1][..]), "{x:?}");
     go(&mut s, land("F2")); // green to blue: 1 spade
     assert_eq!(s.pending(), Some(Pending::Growth { player: 0 }));
     go(&mut s, Move::TakeTown(2));
@@ -1275,7 +1279,17 @@ fn breeding_ground_joins_towns() {
     go(&mut s, land("E5"));
     // 7 + 7 + 2 + 1 = 17 power with two tiles: that is enough so far.
     assert_eq!((s.pending(), s.players()[0].towns), (None, 2));
+    // 4 power more is needed for the next, then 1 less than one dwelling brings.
+    let told = |s: &State| hexterra::ai::towns::of_player(s, 0);
+    let x = told(&s);
+    assert_eq!((x[4], x[5], x[11], x[13]), (17, 4, 0, 0), "{x:?}");
     put(&mut s, 0, "F3", TEMPLE);
+    let x = told(&s);
+    assert_eq!((x[4], x[5], x[11], x[13]), (19, 2, 0, 0), "{x:?}");
+    let mut near = s;
+    go(&mut near, up("D5", TRADING));
+    let x = told(&near);
+    assert_eq!((x[4], x[5], x[11]), (20, 1, 1), "{x:?}");
     put(&mut s, 0, "F4", TEMPLE);
     go(&mut s, up("D5", TRADING)); // 22 power
     assert_eq!(s.pending(), Some(Pending::Growth { player: 0 }));

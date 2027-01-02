@@ -50,7 +50,7 @@ def hopes(nets, layout, held):
     """In rounds 0 and 1 of well-played games kept apart: how many points per
     player each network expects too many, and the big one now and later."""
     x, t = split(layout, held)
-    at = layout.input - 4 - NEWS - 8 - 88
+    at = layout.input - 4 - layout.towns - NEWS - 8 - 88
     some = (x[:, at : at + 7].argmax(1) <= 1) & (held[:, layout.input] & 4 > 0)
     x, t = x[some], t[some].float() / 64
     real = torch.cat([t[:, :1], t[:, 2:5]], 1)

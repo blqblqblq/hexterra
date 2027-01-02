@@ -39,7 +39,7 @@ class Teacher:
     """The network to copy, and `other` in positions with something new."""
 
     def __init__(self, net, other, layout, fast=False):
-        self.nets, self.end = [x for x in (net, other) if x], layout.input
+        self.nets, self.end = [x for x in (net, other) if x], layout.input - layout.towns
         wrap = torch.compile if fast else lambda f: f
         self.whole, self.first = [wrap(x) for x in self.nets], [wrap(x.before) for x in self.nets]
 
