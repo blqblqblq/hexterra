@@ -818,7 +818,7 @@ impl State {
         &SCORING[self.scoring[self.round as usize - 1] as usize]
     }
     #[inline(always)]
-    pub(crate) fn color_of(&self, h: u8) -> u8 {
+    pub fn color_of(&self, h: u8) -> u8 {
         let mut c = 0;
         while self.land[c] >> h & 1 == 0 {
             c += 1;
@@ -1032,6 +1032,15 @@ impl State {
         } else {
             self.seats[i].skip_cost()
         }
+    }
+
+    /// Whether the player to move only reaches `h` by a tunnel or carpet, with an
+    /// ordinary action.
+    pub fn skips(&self, h: u8) -> bool {
+        let i = self.to_move();
+        self.pending().is_none()
+            && self.seats[i].skip_range() > 0
+            && self.spade_reach(i, true, NONE, NONE).0 >> h & 1 == 0
     }
 
     /// Pays for a tunnel or carpet if `h` cannot be reached otherwise.

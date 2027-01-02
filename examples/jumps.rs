@@ -53,6 +53,7 @@ fn saved(text: &str) -> Option<(usize, Vec<(State, String)>)> {
         .filter_map(|s| Some((number(&format!("\"a\":{s}"), "a")?, number(s, "to")?)))
         .collect();
     let pass_order = text.contains("\"passOrder\":true");
+    let old = !text.contains(HEX_NAMES);
     'way: for (loose_spades, choose) in [(false, false), (false, true), (true, false), (true, true)] {
         let mut rng = Rng::new(seed);
         let factions = if choose { vec![] } else { random_factions(&mut rng) };
@@ -62,10 +63,10 @@ fn saved(text: &str) -> Option<(usize, Vec<(State, String)>)> {
         for &(from, to) in steps.iter().filter(|s| s.0 < s.1) {
             let Some(moves) = log.get(from..to) else { continue 'way };
             all.push((s, moves.join(", ")));
-            for text in moves {
+            for played in moves {
                 let mut legal = MoveList::new();
                 s.legal_moves(&mut legal);
-                let Some(&m) = legal.iter().find(|m| m.to_string() == **text) else {
+                let Some(&m) = legal.iter().find(|m| m.in_game(s.map(), old) == **played) else {
                     continue 'way;
                 };
                 s.apply(m);

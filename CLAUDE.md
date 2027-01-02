@@ -66,8 +66,15 @@ that they need not be looked up again (the user, 29 Dec). Keep it up to date too
   `images/big-network.py` (how is at its top). Update it when `big/model.py` changes shape.
   `images/hexterra_big_network_architecture_full.png` is the old one, of big3 and big4.
 
+## Names of hexes
+Official since 2 Jan 2027 (the user), the same as Board Game Arena and Snellman's site: the
+letter of the row and the number of the **land** hex in it, so row C of the original map ends at C5.
+River hexes are counted apart: `R~B3`, only in the log and for moves there, not on the board (the user). Before that rivers counted too (G6 was what is now G2). Saved
+games with `"hexNames":"land"` have the new names; older ones, and results in `nets/results`
+from before, have the old ones. Programs read both (`Map::hex_name`, `old_hex_name`).
+
 ## Saved games
-`games/*.json` is what the board's `/state` says. `board --game FILE` opens one,
+`games/*.json` is what the board's `/state` says (`/whole` while looking back at a game). `board --game FILE` opens one,
 with undo, so it can be played on from any of the person's turns.
 
 ## Training the big network
@@ -214,8 +221,8 @@ the same as land.
   becomes many times slower. Close boards with a big network before training.
 - The network must not be asked about finished games; `Big::further` answers 0.
 - Use `127.0.0.1` in scripts, not `localhost` (slow). The browser needs either.
-- The test `solo_games_are_saved` has a clock in it and sometimes fails when the
-  PC is busy, also before the maps. Run it again.
+- The test `solo_games_are_saved` sometimes failed until 2 Jan 2027: it counted too few games that begin
+  again (7 to 11, later 2 to 8, differing with the clock) and wants more than 2. It now plays twice as much.
 - Python for the big network: `big/.venv/Scripts/python.exe`, run from this folder.
 - Format Rust with `rustfmt --edition 2021 --config-path . FILES`.
 - Matches of 360 games have an error of about ±2; do not read much into less

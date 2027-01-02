@@ -32,8 +32,7 @@ fn start(factions: &[u8]) -> State {
 }
 
 fn hex(name: &str) -> u8 {
-    let row = (name.as_bytes()[0] - b'A') as usize;
-    hex_at(row, name[1..].parse::<usize>().unwrap() - 1)
+    MAPS[0].hex_named(name).unwrap()
 }
 
 fn put(s: &mut State, seat: usize, name: &str, kind: u8) {
@@ -124,9 +123,9 @@ fn terraform_cost_and_shipping() {
     let far = Move::Build(hex("D1"));
     assert!(can(&s, far)); // D1 is green and adjacent
     let mut s = start(&[WITCHES, GIANTS]);
-    put(&mut s, 0, "C3", DWELLING);
+    put(&mut s, 0, "C1", DWELLING);
     let target = |s: &State| {
-        legal(s).iter().any(|m| matches!(m, Move::Transform { hex: h, .. } if *h == hex("C5")))
+        legal(s).iter().any(|m| matches!(m, Move::Transform { hex: h, .. } if *h == hex("C2")))
     };
     assert!(!target(&s));
     s.player_mut(0).ship = 1;
@@ -423,12 +422,12 @@ fn favor_tile_completes_a_town() {
 #[test]
 fn river_town() {
     let mut s = start(&[MERMAIDS, GIANTS]);
-    // C3 and C5 are separated by river hex C4.
-    put(&mut s, 0, "C3", STRONGHOLD);
-    put(&mut s, 0, "C5", SANCTUARY);
-    put(&mut s, 0, "B5", DWELLING);
-    assert_eq!(ADJ[hex("C5") as usize] >> hex("B5") & 1, 1);
-    let m = Move::RiverTown(hex("C4"));
+    // C1 and C2 are separated by river hex R~C3.
+    put(&mut s, 0, "C1", STRONGHOLD);
+    put(&mut s, 0, "C2", SANCTUARY);
+    put(&mut s, 0, "B3", DWELLING);
+    assert_eq!(ADJ[hex("C2") as usize] >> hex("B3") & 1, 1);
+    let m = Move::RiverTown(hex("R~C3"));
     go(&mut s, m);
     go(&mut s, Move::TakeTown(4));
     assert_eq!(s.players()[0].towned, s.players()[0].all);
@@ -816,7 +815,7 @@ fn final_scoring() {
     put(&mut s, 0, "E1", DWELLING);
     put(&mut s, 0, "E2", DWELLING);
     put(&mut s, 1, "I1", DWELLING);
-    put(&mut s, 2, "I13", DWELLING);
+    put(&mut s, 2, "I12", DWELLING);
     for (i, c) in [[5, 0, 3, 1], [5, 0, 3, 2], [2, 0, 3, 0]].iter().enumerate() {
         let p = s.player_mut(i);
         p.cults = *c;
@@ -1133,7 +1132,7 @@ fn cult_palace() {
 fn trading_camp() {
     for full in [false, true] {
         let mut s = wild(&[CULTISTS, NOMADS]);
-        put(&mut s, 0, "F6", DWELLING);
+        put(&mut s, 0, "F4", DWELLING);
         paint(&mut s, "E7", BROWN);
         place(&mut s, 1, "E8");
         if full {
@@ -1269,16 +1268,16 @@ fn breeding_ground_joins_towns() {
     put(&mut s, 0, "E6", TRADING);
     put(&mut s, 0, "E7", TRADING);
     put(&mut s, 0, "E8", TEMPLE);
-    go(&mut s, Move::Build(hex("D7")));
+    go(&mut s, Move::Build(hex("D5")));
     assert_eq!(s.pending(), Some(Pending::Town { player: 0 }));
     go(&mut s, Move::TakeTown(0));
     put(&mut s, 0, "E4", TRADING);
     go(&mut s, land("E5"));
     // 7 + 7 + 2 + 1 = 17 power with two tiles: that is enough so far.
     assert_eq!((s.pending(), s.players()[0].towns), (None, 2));
-    put(&mut s, 0, "F5", TEMPLE);
-    put(&mut s, 0, "F6", TEMPLE);
-    go(&mut s, up("D7", TRADING)); // 22 power
+    put(&mut s, 0, "F3", TEMPLE);
+    put(&mut s, 0, "F4", TEMPLE);
+    go(&mut s, up("D5", TRADING)); // 22 power
     assert_eq!(s.pending(), Some(Pending::Growth { player: 0 }));
     go(&mut s, Move::TakeTown(1));
     assert_eq!((s.pending(), s.players()[0].towns), (None, 3));
@@ -1289,11 +1288,11 @@ fn coral_reef() {
     let mut s = wild(&[MERMAIDS, GIANTS]);
     put(&mut s, 0, "E3", STRONGHOLD);
     put(&mut s, 0, "E4", TRADING);
-    put(&mut s, 0, "G4", DWELLING);
+    put(&mut s, 0, "G1", DWELLING);
     put(&mut s, 1, "E5", DWELLING);
     // Only on a river, and right next to a building.
-    assert!(can(&s, land("F3")) && !can(&s, land("C2")) && !can(&s, land("E2")));
-    go(&mut s, land("F3"));
+    assert!(can(&s, land("R~F1")) && !can(&s, land("R~C2")) && !can(&s, land("E2")));
+    go(&mut s, land("R~F1"));
     // It joins the others into a town: 3 + 2 + 1 + 1.
     assert_eq!(s.pending(), Some(Pending::Town { player: 0 }));
     let p = &s.players()[0];

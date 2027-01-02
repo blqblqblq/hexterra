@@ -401,7 +401,7 @@ fn memory_gives_advice() {
     let big = Big::new(Some(Arc::new(Net::new(&mut Rng::new(2)))), |_, size| Ok(vec![0; size]));
     let set = Settings { width: 4, ..Settings::default() };
     let stop = std::sync::atomic::AtomicBool::new(false);
-    let time = std::time::Duration::from_millis(60);
+    let time = Some(std::time::Duration::from_millis(60));
     let (mut list, mut t, mut tried, mut halfway) = (vec![], Thinker::default(), 0, 0);
     let mut rng = Rng::new(7);
     let mut s = State::new(&config(random_factions(&mut rng)), &mut rng);
@@ -414,7 +414,8 @@ fn memory_gives_advice() {
             m.read(&big, || left.replace(left.get() - 1) > 0);
             let (before, mut first) = (m.size(), vec![]);
             assert!(before > 1000);
-            let all = m.advise(&big, &s, &[], time, &stop, |a| {
+            let room = 50_000;
+            let (all, _) = m.advise(&big, &s, About::Best, time, room, &stop, |a| {
                 if first.is_empty() {
                     first = a.to_vec();
                 }
@@ -428,11 +429,16 @@ fn memory_gives_advice() {
             // Any move can be asked about, also one the network never looks at.
             let k = rng.below(list.len());
             let asked = &list[k].moves()[..1];
-            let some = m.advise(&big, &s, asked, time, &stop, |_| ());
+            let (some, _) = m.advise(&big, &s, About::Doing(asked), time, room, &stop, |_| ());
             assert!(is_about(some[0].plan.moves(), asked), "{asked:?}");
             assert!(some[0].exact || some[0].lines > 0.0);
             let others = some.iter().filter(|a| !is_about(a.plan.moves(), asked)).count();
             assert!((1..=3).contains(&others) && some.len() <= 9);
+            // So can one that was played: that one and the best are read equally far.
+            let about = About::Played(&list[k]);
+            let (some, _) = m.advise(&big, &s, about, time, room, &stop, |_| ());
+            let own = some.iter().filter(|a| a.plan.after == list[k].after).count();
+            assert!(own == 1 && some.len() >= 16);
             // Forgetting keeps what was found out, and reading can go on.
             let (was, size) = (m.verdicts(), m.size());
             m.make_room(size / 2, &[0, 1]);
@@ -443,12 +449,12 @@ fn memory_gives_advice() {
             let (left, size) = (std::cell::Cell::new(500), m.size());
             m.read(&big, || left.replace(left.get() - 1) > 0);
             assert!(m.size() > size);
-            let all = m.advise(&big, &s, &[], time, &stop, |_| ());
-            // The game goes on with all that was read about the best one.
+            // The game goes on with all that was read about a move that was kept. Only
+            // about those that were not, nothing may be left.
             let mut kept = Memory::new(&big, &s, set, true);
             std::mem::swap(&mut kept, &mut m);
-            kept.follow(&big, &all[0].plan.after, false);
-            assert!(kept.size() > 1);
+            kept.follow(&big, &list[was[0].plan].after, false);
+            assert!(kept.size() as f32 >= was[0].visits - 1.0 && kept.size() > 1);
 
             // After the first of several moves only what fits is compared.
             let part = list.iter().find(|p| p.moves().len() > 1);
@@ -458,7 +464,7 @@ fn memory_gives_advice() {
             if then.to_move() == s.to_move() {
                 let mut fits = vec![];
                 plans(&then, &mut fits);
-                let some = m.advise(&big, &then, &[], time, &stop, |_| ());
+                let (some, _) = m.advise(&big, &then, About::Best, time, room, &stop, |_| ());
                 assert!(!some.is_empty());
                 assert!(some.iter().all(|a| fits.iter().any(|p| p.after == a.plan.after)));
                 halfway += 1;
@@ -467,6 +473,47 @@ fn memory_gives_advice() {
         s = t.choose(&Bot::Greedy, &s, &mut rng).after;
     }
     assert!(tried == 12 && halfway > 3, "{tried} {halfway}");
+}
+
+/// Without a time limit advice goes on until its room is full, and never takes more
+/// than that. What was read about the best ones and the one that was played is kept.
+#[test]
+fn advice_ends_when_its_room_is_full() {
+    let big = Big::new(Some(Arc::new(Net::new(&mut Rng::new(2)))), |_, size| Ok(vec![0; size]));
+    let set = Settings { width: 4, ..Settings::default() };
+    let stop = std::sync::atomic::AtomicBool::new(false);
+    let (mut list, mut t, mut tried) = (vec![], Thinker::default(), 0);
+    let mut rng = Rng::new(7);
+    let mut s = State::new(&config(random_factions(&mut rng)), &mut rng);
+    while tried < 3 {
+        plans(&s, &mut list);
+        if list.len() > 20 && s.round > tried {
+            tried += 1;
+            let (room, played) = (6000, &list[0]);
+            let mut m = Memory::new(&big, &s, set, true);
+            let (some, end) = m.advise(&big, &s, About::Played(played), None, room, &stop, |_| ());
+            // A group of lines that had begun is still added.
+            assert!(end == End::Full && m.size() < room + 200, "{end:?} {}", m.size());
+            let own = some.iter().position(|a| a.plan.after == played.after).unwrap();
+            let least = some[own].lines.min(some[0].lines);
+            assert!(least > room as f32 / 20.0, "{least}");
+            for best in [&some[0], &some[own]] {
+                let mut kept = Memory::new(&big, &s, set, true);
+                std::mem::swap(&mut kept, &mut m);
+                let size = kept.size();
+                kept.follow(&big, &best.plan.after, false);
+                assert!(kept.size() > 1 && kept.size() < size);
+                m = Memory::new(&big, &s, set, true);
+                m.advise(&big, &s, About::Played(played), None, room, &stop, |_| ());
+            }
+        }
+        s = t.choose(&Bot::Greedy, &s, &mut rng).after;
+    }
+    // That room is 2 GB, and a position takes at least a `State` for every option.
+    for width in [1, 4, 12] {
+        let most = positions_kept(&Settings { width, ..set });
+        assert!(most * width * std::mem::size_of::<State>() < MEMORY && most > 100_000);
+    }
 }
 
 /// Answers come seen from the asking seat and are turned back.
@@ -599,8 +646,8 @@ fn own_shortlists_decide() {
             assert!(judged.load(Ordering::Relaxed) - before[1] <= 4 + 50 * 2);
             assert_eq!(Mind::Big(&big).shortlist(&s, &list, 3), [n - 1, n - 2, n - 3]);
             let stop = std::sync::atomic::AtomicBool::new(false);
-            let time = std::time::Duration::from_millis(50);
-            let advice = advise(Mind::Big(&big), &s, time, 1, set, &stop, |_| ());
+            let time = Some(std::time::Duration::from_millis(50));
+            let (advice, _) = advise(Mind::Big(&big), &s, None, time, 1, set, &stop, |_| ());
             assert_eq!(advice.len(), n);
             assert!(advice[12..].iter().all(|a| a.lines == 0.0));
             tried += 1;
@@ -701,7 +748,10 @@ fn solo_games(again: f32, sparse: usize, rivals: usize, guests: bool, mix: bool)
         tables: 20,
     };
     let mut again = 0;
-    let e = solo(&o, &dir, "solo", &mut Zeros(0), &mut Some(Zeros(0), 1_500_000)).unwrap_err();
+    // How many games begin again in this differs from run to run, as it depends on the
+    // clock what is asked: with half of it sometimes only 2.
+    let bytes = if o.how.again > 0.0 { 3_000_000 } else { 1_500_000 };
+    let e = solo(&o, &dir, "solo", &mut Zeros(0), &mut Some(Zeros(0), bytes)).unwrap_err();
     assert_eq!(e.kind(), std::io::ErrorKind::UnexpectedEof);
     let files: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|f| f.unwrap().path()).collect();
     for (kind, size) in [("pos", RECORD), ("look", DECISION)] {

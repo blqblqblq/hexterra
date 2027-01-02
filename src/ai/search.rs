@@ -520,10 +520,43 @@ const PERSON: [f32; 16] = [
     0.015, 0.015,
 ];
 
-/// Positions kept at most during a game: some 2 GB, at 4 options of about 1 KB.
-const KEPT: usize = 500_000;
-/// So many more for advice, so that there is always room to compare options.
-const KEPT_FOR_ADVICE: usize = 100_000;
+/// What a `Memory` may take, in bytes, advice included (the user, 2 Jan 2027).
+pub const MEMORY: usize = 2_000_000_000;
+
+/// How many positions fit in `MEMORY`: about 4.4 KB each at 4 options.
+pub fn positions_kept(set: &Settings) -> usize {
+    // The last part is for what the system keeps about every list.
+    MEMORY / (size_of::<Node>() + set.width.max(1) * size_of::<Child>() + 32)
+}
+/// How many of those may be read while nobody asks anything, so that there is always
+/// room to compare options.
+fn read_ahead(set: &Settings) -> usize {
+    positions_kept(set) / 5 * 4
+}
+
+/// What advice is about.
+#[derive(Clone, Copy)]
+pub enum About<'a> {
+    /// The best options.
+    Best,
+    /// Every way to do these moves, next to a few of the best others.
+    Doing(&'a [Move]),
+    /// The best options, next to this one that was played.
+    Played(&'a Plan),
+}
+
+/// Why advice ended.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum End {
+    /// Nothing is left to find out.
+    Known,
+    /// `stop` was set.
+    Stopped,
+    /// Its time is over, if it had any limit.
+    Late,
+    /// There is no room to read more.
+    Full,
+}
 
 /// What a big network read during a game, so that nothing need be read twice.
 /// It holds the values of all seats, so all bots at the table can share it.
@@ -564,7 +597,7 @@ impl Memory {
 
     /// Reads on while `go_on` says so. False once there is nothing more to do.
     pub fn read(&mut self, big: &Big, go_on: impl Fn() -> bool) -> bool {
-        grow_on(big, &mut self.tree, &self.set, KEPT, |_| go_on())
+        grow_on(big, &mut self.tree, &self.set, read_ahead(&self.set), |_| go_on())
     }
 
     /// Like the function `advise`, but it starts from what was read before, and
@@ -574,18 +607,25 @@ impl Memory {
     /// `s` is the position of this memory, or one in the middle of the decision
     /// that starts there.
     ///
-    /// With moves `asked` about, all time goes to the plans that do that and to
+    /// With moves asked about, all time goes to the plans that do that and to
     /// a few of the best others. The best answer comes first, then the others.
+    ///
+    /// Without a `time` it goes on until `stop` is set, all is known or there are
+    /// `room` positions. Then it goes over all options again and again, each time
+    /// twice as long, so that one dropped too soon gets another chance. When the room
+    /// is used up, it forgets what it read about the worst ones and goes on with the best.
+    #[allow(clippy::too_many_arguments)]
     pub fn advise(
         &mut self,
         big: &Big,
         s: &State,
-        asked: &[Move],
-        time: Duration,
+        about: About,
+        time: Option<Duration>,
+        room: usize,
         stop: &AtomicBool,
         mut report: impl FnMut(&[Advice]),
-    ) -> Vec<Advice> {
-        let end = Instant::now() + time;
+    ) -> (Vec<Advice>, End) {
+        let begin = Instant::now();
         let mut list = vec![];
         plans(s, &mut list);
         let known =
@@ -593,6 +633,7 @@ impl Memory {
         // Halfway a decision there may be good options that were not among the
         // best at its start.
         let mut new = choose(big, &[*s], OWN_ADVISED, &self.set).pop().unwrap();
+        let asked = if let About::Doing(moves) = about { moves } else { &[] };
         // The ways to do what was asked, best first at a glance.
         let mut own: Vec<Plan> =
             list.iter().filter(|p| is_about(p.moves(), asked)).copied().collect();
@@ -607,7 +648,16 @@ impl Memory {
             own = ranked(&worths).iter().take(ASKED).map(|&k| own[k]).collect();
         }
         new.extend(own.iter().map(|p| (0, p.after)));
+        if let About::Played(p) = about {
+            new.push((0, p.after));
+            if !list.iter().any(|x| x.after == p.after) {
+                list.push(*p);
+            }
+        }
         new.retain(|(_, after)| known(&self.tree, after).is_none());
+        // The played one may have been chosen already.
+        let twice = |k: usize| new[..k].iter().any(|x| x.1 == new[k].1);
+        let new: Vec<_> = (0..new.len()).filter(|&k| !twice(k)).map(|k| new[k]).collect();
         if !new.is_empty() {
             let (node, _) = rate_all(big, &[*s], vec![new], &self.set).pop().unwrap();
             let unnamed = node.children.into_iter().map(|c| Child { plan: usize::MAX, ..c });
@@ -621,7 +671,15 @@ impl Memory {
             rivals = std::mem::replace(&mut all, own.iter().filter_map(find).collect());
             rivals.retain(|r| !is_about(r.1.moves(), asked));
         }
-        let finalists = if own.is_empty() { FINALISTS } else { 1 };
+        let played = match about {
+            About::Played(p) => known(&self.tree, &p.after),
+            _ => None,
+        };
+        let finalists = match about {
+            About::Best => FINALISTS,
+            About::Doing(_) => 1,
+            About::Played(_) => SHOWN,
+        };
         let advice = |t: &Tree, &(k, plan): &(usize, Plan)| {
             let (root, c) = (&t.nodes[0], &t.nodes[0].children[k]);
             let value = c.exact.map_or(mean(c.sum, c.visits), |v| v[root.mover]);
@@ -635,38 +693,87 @@ impl Memory {
                 glance(&a).cmp(&glance(&b)).then(b.value.worth.total_cmp(&a.value.worth))
             })
         };
-        let show = |t: &Tree, all: &[(usize, Plan)], rivals: &[(usize, Plan)]| -> Vec<Advice> {
-            let (top, rest) = all.split_at(1);
-            top.iter().chain(rivals).chain(rest).map(|a| advice(t, a)).collect()
-        };
-        best_first(&self.tree, &mut all);
         best_first(&self.tree, &mut rivals);
         rivals.truncate(RIVALS);
+        // The best first, now and while reading.
+        let show = |t: &Tree, all: &[(usize, Plan)], rivals: &[(usize, Plan)]| -> Vec<Advice> {
+            let (mut all, mut rivals) = (all.to_vec(), rivals.to_vec());
+            best_first(t, &mut all);
+            best_first(t, &mut rivals);
+            let (top, rest) = all.split_at(1);
+            top.iter().chain(&rivals).chain(rest).map(|a| advice(t, a)).collect()
+        };
+        // Those still compared: the best `left`, the one that was played, and the rivals.
+        let compared = |all: &[(usize, Plan)], left: usize, rivals: &[(usize, Plan)]| {
+            let more = all[left..].iter().filter(|a| Some(a.0) == played);
+            all[..left].iter().chain(more).chain(rivals).map(|a| a.0).collect::<Vec<usize>>()
+        };
         if !own.is_empty() {
-            let keep: Vec<usize> = all.iter().chain(&rivals).map(|a| a.0).collect();
-            self.make_room(KEPT - KEPT_FOR_ADVICE, &keep);
+            self.make_room(room / 5 * 4, &compared(&all, all.len(), &rivals));
         }
-        let mut left = all.len();
-        while all.len() + rivals.len() > 1 {
-            report(&show(&self.tree, &all, &rivals));
-            let until = Instant::now() + share_of(left, finalists, end);
-            self.tree.focus = all[..left].iter().chain(&rivals).map(|a| a.0).collect();
-            grow_on(big, &mut self.tree, &self.set, KEPT + KEPT_FOR_ADVICE, |_| {
-                Instant::now() < until && !stop.load(Ordering::Relaxed)
-            });
-            self.tree.focus.clear();
-            best_first(&self.tree, &mut all[..left]);
-            best_first(&self.tree, &mut rivals);
-            let mut open = all[..left].iter().chain(&rivals);
-            let done = open.all(|a| advice(&self.tree, a).exact);
-            if left <= finalists || done || stop.load(Ordering::Relaxed) {
-                break;
+
+        // For the values to appear on the page while a long round goes on.
+        let told = std::cell::RefCell::new((Instant::now(), &mut report));
+        let mut span = time.unwrap_or(FIRST_PASS);
+        // Once there was no room for more than the best.
+        let mut narrow = false;
+        let end = 'passes: loop {
+            best_first(&self.tree, &mut all);
+            let pass = if time.is_some() { begin + span } else { Instant::now() + span };
+            let mut left = if narrow { finalists.min(all.len()) } else { all.len() };
+            if all.len() + rivals.len() < 2 {
+                break End::Known;
             }
-            left = left.div_ceil(2);
-        }
+            loop {
+                (told.borrow_mut().1)(&show(&self.tree, &all, &rivals));
+                let until = Instant::now() + share_of(left, finalists, pass);
+                self.tree.focus = compared(&all, left, &rivals);
+                while Instant::now() < until && !stop.load(Ordering::Relaxed) {
+                    let more = grow_on(big, &mut self.tree, &self.set, room, |t| {
+                        let mut told = told.borrow_mut();
+                        if told.0.elapsed() > TELL_EVERY {
+                            told.0 = Instant::now();
+                            (told.1)(&show(t, &all, &rivals));
+                        }
+                        Instant::now() < until && !stop.load(Ordering::Relaxed)
+                    });
+                    if more || self.size() < room {
+                        break;
+                    }
+                    // Only what is known about the best ones matters from here on.
+                    best_first(&self.tree, &mut all);
+                    (narrow, left) = (true, finalists.min(all.len()));
+                    let keep = compared(&all, left, &rivals);
+                    self.make_room(room / 5 * 4, &keep);
+                    self.tree.focus = keep;
+                    if self.size() > room / 10 * 9 {
+                        self.tree.focus.clear();
+                        break 'passes End::Full;
+                    }
+                }
+                let root = &self.tree.nodes[0].children;
+                let done = self.tree.focus.iter().all(|&k| root[k].exact.is_some());
+                self.tree.focus.clear();
+                best_first(&self.tree, &mut all[..left]);
+                if stop.load(Ordering::Relaxed) {
+                    break 'passes End::Stopped;
+                }
+                if done {
+                    break 'passes End::Known;
+                }
+                if left <= finalists {
+                    break;
+                }
+                left = left.div_ceil(2);
+            }
+            if time.is_some() {
+                break End::Late;
+            }
+            span = (span * 2).min(LONGEST_PASS);
+        };
         let all = show(&self.tree, &all, &rivals);
         report(&all);
-        all
+        (all, end)
     }
 
     /// Forgets positions until there are at most `most`, if it can be done
@@ -1040,6 +1147,14 @@ const ADVISED: usize = 24;
 /// At first, for a big network that makes its own shortlists.
 const OWN_ADVISED: usize = 12;
 const FINALISTS: usize = 3;
+/// As many of the best are compared with what was played.
+pub const SHOWN: usize = 4;
+/// How long advice without a time limit takes to compare all options for the first time.
+const FIRST_PASS: Duration = Duration::from_secs(10);
+/// Every pass takes twice as long as the one before, up to this.
+const LONGEST_PASS: Duration = Duration::from_secs(3600);
+/// How often it says how things stand.
+const TELL_EVERY: Duration = Duration::from_millis(700);
 /// Ways to do what was asked, and other options to compare it with.
 const ASKED: usize = 6;
 const RIVALS: usize = 3;
@@ -1056,20 +1171,28 @@ fn share_of(left: usize, finalists: usize, end: Instant) -> Duration {
 /// own. The better half then gets a new one with twice the time, and so on.
 ///
 /// Calls `report` after each of these rounds, with the best options so far
-/// first. Takes `time` at most, and ends early once `stop` is set.
+/// first. Takes `time` at most, and ends early once `stop` is set. Without a `time` it
+/// does all that again with twice the time, until the trees of the best are full.
+/// What was `played` is always among those.
+#[allow(clippy::too_many_arguments)]
 pub fn advise<'a>(
     mind: impl Into<Mind<'a>>,
     s: &State,
-    time: Duration,
+    played: Option<&Plan>,
+    time: Option<Duration>,
     threads: usize,
     set: Settings,
     stop: &AtomicBool,
     mut report: impl FnMut(&[Advice]),
-) -> Vec<Advice> {
-    let end = Instant::now() + time;
+) -> (Vec<Advice>, End) {
     let (mind, seat) = (mind.into(), s.to_move());
     let mut list = vec![];
     plans(s, &mut list);
+    // What the network would never consider itself comes last.
+    let chosen = mind.shortlist(s, &list, OWN_ADVISED);
+    if let Some(p) = played.filter(|p| !list.iter().any(|x| x.after == p.after)) {
+        list.push(*p);
+    }
     let after: Vec<State> = list.iter().map(|p| p.after).collect();
     let glance = |(plan, value): (&Plan, Value)| {
         let exact = plan.after.is_over();
@@ -1077,9 +1200,6 @@ pub fn advise<'a>(
     };
     let all: Vec<Advice> = list.iter().zip(mind.values(&after, seat, &set)).map(glance).collect();
     let best_first = |a: &Advice, b: &Advice| b.value.worth.total_cmp(&a.value.worth);
-    // What the network would never consider itself comes last.
-    let chosen = mind.shortlist(s, &list, OWN_ADVISED);
-    let mut left = chosen.len().min(ADVISED);
     let mut k = 0;
     let (mut first, mut rest): (Vec<_>, Vec<_>) = all.into_iter().partition(|_| {
         k += 1;
@@ -1089,37 +1209,68 @@ pub fn advise<'a>(
     rest.sort_by(best_first);
     first.append(&mut rest);
     let mut all = first;
-    while all.len() > 1 {
-        report(&all);
-        let share = share_of(left, FINALISTS, end);
-        let begin = Instant::now();
-        for k in 0..left {
-            // Time that others did not need goes to those still to come.
-            let until = (begin + share).saturating_duration_since(Instant::now());
-            let until = Instant::now() + until / (left - k) as u32;
-            let a = &mut all[k];
-            // A tree that was full before would only come out the same.
-            if a.exact || a.lines >= (MAX_NODES * threads.max(1)) as f32 {
-                continue;
-            }
-            let go_on = |_: &Tree| Instant::now() < until && !stop.load(Ordering::Relaxed);
-            let tree = grow(mind, &a.plan.after, set, threads.max(1), go_on);
-            if stop.load(Ordering::Relaxed) {
-                return all;
-            }
-            let exact = tree.solved(0);
-            a.exact = exact.is_some();
-            a.value = exact.map_or(mean(tree.sum[seat], tree.lines), |v| v[seat]);
-            a.lines = tree.lines;
+    let finalists = if played.is_some() { SHOWN + 1 } else { FINALISTS };
+    // A tree that was full before would only come out the same.
+    let full = |a: &Advice| a.lines >= (MAX_NODES * threads.max(1)) as f32;
+    // Among the first `left` belongs what was played.
+    let keep_played = |all: &mut [Advice], left: usize| {
+        let at = played.and_then(|p| all.iter().position(|a| a.plan.after == p.after));
+        if let Some(at) = at.filter(|&at| at >= left) {
+            all[left - 1..=at].rotate_right(1);
         }
-        all[..left].sort_by(best_first);
-        if left <= FINALISTS || all[..left].iter().all(|a| a.exact) {
-            break;
+    };
+    let mut span = time.unwrap_or(FIRST_PASS);
+    let end = 'passes: loop {
+        if all.len() < 2 {
+            break End::Known;
         }
-        left = left.div_ceil(2);
-    }
+        let end = Instant::now() + span;
+        let mut left = chosen.len().min(ADVISED).max(finalists).min(all.len());
+        loop {
+            keep_played(&mut all, left);
+            report(&all);
+            let share = share_of(left, finalists, end);
+            let begin = Instant::now();
+            for k in 0..left {
+                // Time that others did not need goes to those still to come.
+                let until = (begin + share).saturating_duration_since(Instant::now());
+                let until = Instant::now() + until / (left - k) as u32;
+                let a = &mut all[k];
+                if a.exact || full(a) {
+                    continue;
+                }
+                let go_on = |_: &Tree| Instant::now() < until && !stop.load(Ordering::Relaxed);
+                let tree = grow(mind, &a.plan.after, set, threads.max(1), go_on);
+                if stop.load(Ordering::Relaxed) {
+                    break 'passes End::Stopped;
+                }
+                let exact = tree.solved(0);
+                // In a next pass the first trees are smaller than the last ones before.
+                if exact.is_some() || tree.lines >= a.lines {
+                    a.exact = exact.is_some();
+                    a.value = exact.map_or(mean(tree.sum[seat], tree.lines), |v| v[seat]);
+                    a.lines = tree.lines;
+                }
+            }
+            all[..left].sort_by(best_first);
+            if all[..left].iter().all(|a| a.exact) {
+                break 'passes End::Known;
+            }
+            if left <= finalists {
+                break;
+            }
+            left = left.div_ceil(2).max(finalists.min(left));
+        }
+        if all[..left].iter().all(|a| a.exact || full(a)) {
+            break End::Full;
+        }
+        if time.is_some() {
+            break End::Late;
+        }
+        span = (span * 2).min(LONGEST_PASS);
+    };
     report(&all);
-    all
+    (all, end)
 }
 
 /// The option to play.

@@ -6,8 +6,10 @@
 
 use hexterra::ai::big::Big;
 use hexterra::ai::bot::{margin, Bot, Thinker};
-use hexterra::ai::plan::{by_converting, is_about, plans};
-use hexterra::ai::search::{advise, pick, Advice, Budget, Memory};
+use hexterra::ai::plan::{by_converting, is_about, plans, Plan};
+use hexterra::ai::search::{
+    advise, pick, positions_kept, About, Advice, Budget, End, Memory, SHOWN,
+};
 use hexterra::auction::{Auction, Bid, Dealt, TABLE};
 use hexterra::board::*;
 use hexterra::data::*;
@@ -29,8 +31,12 @@ board [options]        play in the browser against three bots
                        network BIG.pt, which picks the moves worth reading
                        itself, or BIG.pt+SMALL.net, where the small one does
   --think SECONDS      how long a network reads ahead per decision (default 1)
-  --hint SECONDS       the longest \"Show best move\" may take (default 60)
+  --hint SECONDS       the longest \"Show best move\" may take. Without it there is
+                       no limit: it reads on until you move, stop it, or its
+                       memory of 2 GB is full
   --game FILE          open a saved game (what /state says), with undo
+  --from FILE@MOVE     the finished game that --game goes on from, and at which move
+                       as the page counts them, for \"Back to analysis\"
   --map NAME           original, fire-ice-1, fire-ice-2, loon-lakes or fjords; for
                        a new game on the page there is a list to choose from
   --no-extra-tiles     without the extra town tiles, bonus card and round tile;
@@ -89,6 +95,9 @@ struct Step {
     /// The final points and lead the network expects for every seat.
     outlook: Option<[[f32; 2]; 4]>,
     judged: Option<Judged>,
+    /// From where, and what was played; nothing for the game itself.
+    before: State,
+    moves: Vec<Move>,
 }
 
 /// The network's opinion of a decision the person took.
@@ -236,6 +245,32 @@ struct Bookmark {
     game: Game,
 }
 
+/// One decision in a finished game, to look back at.
+struct Turn {
+    seat: usize,
+    before: State,
+    /// What was played, unless that were too many moves for a plan.
+    played: Option<Plan>,
+    /// How many steps and entries in the log there were before it.
+    steps: usize,
+    from: usize,
+}
+
+/// Looking back at a finished game. Meanwhile the `Game` is as it was then.
+#[derive(Clone)]
+struct Review {
+    /// The whole game, to go back to.
+    whole: Arc<Game>,
+    turns: Arc<Vec<Turn>>,
+    /// The decision that is shown; after the last one it is the end of the game.
+    at: usize,
+}
+impl Review {
+    fn turn(&self) -> Option<&Turn> {
+        self.turns.get(self.at)
+    }
+}
+
 #[derive(Clone)]
 struct Game {
     setup: Setup,
@@ -269,6 +304,14 @@ struct Game {
     chase: bool,
     /// These also stay when a new game begins.
     bookmarks: Vec<Bookmark>,
+    /// While the person looks back at the game once it is over.
+    review: Option<Review>,
+    /// A game from elsewhere that goes on here from some moment: the person only plays
+    /// their own seat, and the bots the others.
+    resumed: bool,
+    /// The finished game that this one goes on from, and at which decision, to look
+    /// at that again. Not in saved games.
+    origin: Option<(Arc<Game>, usize)>,
 }
 
 /// Advice for the person, worked out in the background.
@@ -285,8 +328,48 @@ struct Hint {
     from_memory: bool,
     /// What the person asked about; empty if it is about the best move.
     asked: Vec<Move>,
-    /// The longest it may take.
-    most: Duration,
+    /// The longest it may take, if there is a limit.
+    most: Option<Duration>,
+    /// What was played, when looking back.
+    played: Option<Plan>,
+    /// Why it is done.
+    end: Option<End>,
+    /// Lines read for all options compared, also those that are not shown.
+    lines: f32,
+}
+
+impl Hint {
+    fn was_played(&self, a: &Advice) -> bool {
+        self.played.as_ref().is_some_and(|p| p.after == a.plan.after)
+    }
+}
+
+/// What the thread of the bots has to know of a hint.
+struct Wanted {
+    stop: Arc<AtomicBool>,
+    asked: Vec<Move>,
+    played: Option<Plan>,
+    most: Option<Duration>,
+}
+impl Wanted {
+    /// Works it out with what was read before, in so many positions.
+    fn work_out(&self, shared: &Shared, m: &mut Memory, big: &Big, s: &State, room: usize) -> End {
+        let about = match &self.played {
+            Some(p) => About::Played(p),
+            None if self.asked.is_empty() => About::Best,
+            None => About::Doing(&self.asked),
+        };
+        if matches!(about, About::Doing(_)) && m.size() < 1000 {
+            // First find out what to compare it with.
+            let (begin, most) = (Instant::now(), Duration::from_secs(5));
+            let most = self.most.map_or(most, |m| most.min(m / 3));
+            m.read(big, || begin.elapsed() < most && !self.stop.load(Ordering::Relaxed));
+        }
+        let tell = |best: &[Advice]| shared.update_hint(&self.stop, best, None);
+        let (best, end) = m.advise(big, s, about, self.most, room, &self.stop, tell);
+        shared.update_hint(&self.stop, &best, Some(end));
+        end
+    }
 }
 
 struct Shared {
@@ -294,13 +377,14 @@ struct Shared {
     changed: Condvar,
     bot: Bot,
     hint: Mutex<Option<Hint>>,
-    /// The longest a hint may take, and with how many threads.
-    hint_time: Duration,
+    /// The longest a hint may take, if there is a limit, and with how many threads.
+    hint_time: Option<Duration>,
     threads: usize,
 }
 impl Shared {
     /// Starts working on a hint, unless the same one exists already. With an
-    /// option, it is about that one, compared with the best others.
+    /// option, it is about that one, compared with the best others. Looking back at a
+    /// game it compares what was played. A hint that was stopped goes on.
     fn give_hint(self: &Arc<Self>, version: u64, option: Option<usize>) {
         let game = self.game.lock().unwrap();
         let s = game.state;
@@ -314,62 +398,88 @@ impl Shared {
             if !matches!(net, Bot::Big(..)) {
                 return;
             }
-            (asked, most) = (moves, most / 2);
+            (asked, most) = (moves, most.map(|m| m / 2));
         }
+        let played = game.review.as_ref().and_then(|r| r.turn()?.played);
+        let (mut best, mut lines, mut start) = (vec![], 0.0, Instant::now());
         let mut hint = self.hint.lock().unwrap();
         if let Some(old) = hint.as_ref() {
             if old.version == version && old.asked == asked {
-                return;
+                if old.end != Some(End::Stopped) {
+                    return;
+                }
+                (best, lines) = (old.best.clone(), old.lines);
+                let spent = Duration::from_secs_f32(old.took.unwrap_or(0.0));
+                start = start.checked_sub(spent).unwrap_or(start);
             }
             old.stop.store(true, Ordering::Relaxed);
         }
+        // All that big networks read is kept in one place, by the thread of the bots.
+        let from_memory = matches!(net, Bot::Big(..));
         let stop = Arc::new(AtomicBool::new(false));
         *hint = Some(Hint {
             version,
             map: s.map(),
             stop: stop.clone(),
-            start: Instant::now(),
+            start,
             took: None,
-            best: vec![],
-            from_memory: game.shares(),
-            asked: asked.clone(),
+            best,
+            from_memory,
+            asked,
             most,
+            played,
+            end: None,
+            lines,
         });
-        if game.shares() {
+        if from_memory {
             self.changed.notify_all();
             return;
         }
         let shared = self.clone();
         std::thread::spawn(move || {
-            let update = |best: &[Advice], done| shared.update_hint(&stop, best, done);
-            if let (Bot::Big(big, _, set), false) = (&net, asked.is_empty()) {
-                // First find out what to compare it with.
-                let (begin, mut m) = (Instant::now(), Memory::new(big, &s, *set, true));
-                m.read(big, || begin.elapsed() < most / 3 && !stop.load(Ordering::Relaxed));
-                let time = most.saturating_sub(begin.elapsed());
-                let best = m.advise(big, &s, &asked, time, &stop, |best| update(best, false));
-                return update(&best, true);
-            }
-            let (time, threads) = (most, shared.threads);
-            // Advice plays for the same thing as the bots do.
             let Some((mind, set)) = net.mind() else { return };
-            let best = advise(mind, &s, time, threads, set, &stop, |best| update(best, false));
-            update(&best, true);
+            let tell = |best: &[Advice]| shared.update_hint(&stop, best, None);
+            let (best, end) =
+                advise(mind, &s, played.as_ref(), most, shared.threads, set, &stop, tell);
+            shared.update_hint(&stop, &best, Some(end));
         });
     }
     /// `stop` tells which hint it is about: there may be a newer one.
-    fn update_hint(&self, stop: &Arc<AtomicBool>, best: &[Advice], done: bool) {
+    fn update_hint(&self, stop: &Arc<AtomicBool>, best: &[Advice], end: Option<End>) {
         let mut hint = self.hint.lock().unwrap();
         if let Some(h) = hint.as_mut().filter(|h| Arc::ptr_eq(&h.stop, stop)) {
-            h.best = best[..best.len().min(4)].to_vec();
-            h.took = done.then(|| h.start.elapsed().as_secs_f32());
+            let (top, rest) = best.split_at(best.len().min(SHOWN));
+            h.best = top.to_vec();
+            h.lines = best.iter().map(|a| a.lines.max(0.0)).sum();
+            let played = rest.iter().find(|a| h.was_played(a)).cloned();
+            h.best.extend(played);
+            h.end = end;
+            h.took = end.map(|_| h.start.elapsed().as_secs_f32());
         }
     }
     /// The hint that the thread of the bots should work out now, if any.
-    fn hint_wanted(&self, version: u64) -> Option<(Arc<AtomicBool>, Vec<Move>, Duration)> {
+    fn hint_wanted(&self, version: u64) -> Option<Wanted> {
         let hint = self.hint.lock().unwrap();
         let wanted = |h: &&Hint| h.from_memory && h.took.is_none() && h.version == version;
-        hint.as_ref().filter(wanted).map(|h| (h.stop.clone(), h.asked.clone(), h.most))
+        hint.as_ref().filter(wanted).map(|h| Wanted {
+            stop: h.stop.clone(),
+            asked: h.asked.clone(),
+            played: h.played,
+            most: h.most,
+        })
+    }
+    /// There is room to go on after all.
+    fn reopen_hint(&self, stop: &Arc<AtomicBool>) {
+        let mut hint = self.hint.lock().unwrap();
+        if let Some(h) = hint.as_mut().filter(|h| Arc::ptr_eq(&h.stop, stop)) {
+            (h.end, h.took) = (None, None);
+        }
+    }
+    /// The person has seen enough of it.
+    fn stop_hint(&self) {
+        if let Some(h) = self.hint.lock().unwrap().as_ref() {
+            h.stop.store(true, Ordering::Relaxed);
+        }
     }
     /// The game went on, so nobody waits for the hint any more.
     fn drop_hint(&self) {
@@ -389,22 +499,25 @@ impl Shared {
             let hexes = a.plan.moves().iter().flat_map(|&m| place_of(map, m).1);
             let hexes = hexes.fold(0, |a: Mask, h| a | 1 << h);
             format!(
-                "{{\"moves\":{},\"hexes\":{},\"lead\":{:.1},\"worth\":{:.1},\"own\":{:.1},\"lines\":{},\"asked\":{}}}",
+                "{{\"moves\":{},\"hexes\":{},\"lead\":{:.1},\"worth\":{:.1},\"own\":{:.1},\"lines\":{},\"asked\":{},\"played\":{}}}",
                 list(a.plan.moves(), |m| text(&m.on(map).to_string())),
                 list(Bits(hexes), |h| h.to_string()),
                 a.value.lead,
                 a.value.worth,
                 a.value.own,
                 a.lines,
-                is_about(a.plan.moves(), &h.asked)
+                is_about(a.plan.moves(), &h.asked),
+                h.was_played(a)
             )
         });
         let seconds = h.took.unwrap_or_else(|| h.start.elapsed().as_secs_f32());
         format!(
-            "{{\"version\":{},\"done\":{},\"seconds\":{seconds:.0},\"most\":{},\"asked\":{},\"best\":{best}}}",
+            "{{\"version\":{},\"done\":{},\"end\":{},\"lines\":{},\"seconds\":{seconds:.0},\"most\":{},\"asked\":{},\"best\":{best}}}",
             h.version,
             h.took.is_some(),
-            h.most.as_secs(),
+            h.end.map_or("null".into(), |e| text(&format!("{e:?}").to_lowercase())),
+            h.lines,
+            h.most.map_or("null".into(), |m| m.as_secs().to_string()),
             h.asked.last().map_or("null".into(), |m| text(&m.on(map).to_string()))
         )
     }
@@ -462,11 +575,14 @@ impl Game {
             persistent: false,
             chase: false,
             bookmarks: vec![],
+            review: None,
+            resumed: false,
+            origin: None,
         }
     }
     /// Keeps the game as it is now, to go back to.
     fn bookmark(&mut self, left: bool) {
-        let (round, mirror) = (self.state.round, self.setup.mirror.is_some());
+        let (round, mirror) = (self.state.round, self.mirrors());
         let me = if mirror { self.state.to_move() } else { self.human };
         let mine = |e: &&Entry| e.seat == me && e.round == round && e.text == "end turn";
         let mut name = match round {
@@ -508,8 +624,15 @@ impl Game {
     /// Goes back to a bookmark, which stays. What was played since is kept as
     /// a bookmark as well.
     fn go_to(&mut self, id: u64) -> bool {
+        self.end_review();
         let Some(b) = self.bookmarks.iter().find(|b| b.id == id) else { return false };
         let game = b.game.clone();
+        self.switch_to(game);
+        true
+    }
+    /// Puts another game in place of this one, which is kept as a bookmark.
+    fn switch_to(&mut self, game: Game) {
+        self.end_review();
         let begun = !self.log.is_empty() || !self.history.is_empty();
         if begun && !self.bookmarks.iter().any(|b| self.is_at(b)) {
             self.bookmark(true);
@@ -523,7 +646,6 @@ impl Game {
             bookmarks: std::mem::take(&mut self.bookmarks),
             ..game
         };
-        true
     }
     /// Whether the auction is still going on, and the game has to wait.
     fn in_auction(&self) -> bool {
@@ -534,10 +656,15 @@ impl Game {
         let bidder = self.auction.as_ref().and_then(|a| a.turn());
         bidder.or_else(|| (!self.state.is_over()).then(|| self.state.to_move()))
     }
+    /// Whether the person enters the moves of everyone.
+    fn mirrors(&self) -> bool {
+        self.setup.mirror.is_some() && !self.resumed
+    }
     /// Whether the person says what happens now: in their own turn, or always in a
-    /// game that is played elsewhere.
+    /// game that is played elsewhere. Looking back no bot plays either.
     fn enters(&self) -> bool {
-        self.mover().is_some_and(|i| i == self.human || self.setup.mirror.is_some())
+        let all = self.mirrors() || self.review.is_some();
+        self.mover().is_some_and(|i| i == self.human || all)
     }
     /// Puts a faction on offer, for whoever's turn it is.
     fn pick(&mut self, faction: u8) -> bool {
@@ -570,10 +697,6 @@ impl Game {
             false => bot,
         }
     }
-    /// Whether the bots share what they read; only big networks can.
-    fn shares(&self) -> bool {
-        self.persistent && matches!(self.net, Some(Bot::Big(..)))
-    }
     /// Plays a saved game again, from what `/state` said about it.
     fn open(text: &str, net: Option<Bot>) -> Option<Game> {
         let number = |text: &str, key: &str| -> Option<u64> {
@@ -594,6 +717,7 @@ impl Game {
             .map(|(a, b)| (a as usize, b as usize))
             .collect();
         let clockwise = !text.contains("\"passOrder\":true");
+        let old = !text.contains(HEX_NAMES);
         let extra = text.contains("\"extraTiles\":true");
         let lands = text.contains("\"landscapes\":true");
         // Games from before there was a choice are on the original map.
@@ -642,10 +766,10 @@ impl Game {
             }
             let all = steps.iter().filter(|s| s.0 < s.1).all(|&(from, to)| {
                 let (mut s, mut moves) = (game.state, vec![]);
-                for text in log.get(from..to).unwrap_or(&[]) {
+                for played in log.get(from..to).unwrap_or(&[]) {
                     let mut legal = MoveList::new();
                     s.legal_moves(&mut legal);
-                    let Some(&m) = legal.iter().find(|m| m.on(s.map()).to_string() == **text)
+                    let Some(&m) = legal.iter().find(|m| m.in_game(s.map(), old) == **played)
                     else {
                         return false;
                     };
@@ -660,6 +784,8 @@ impl Game {
                 played
             });
             if all {
+                // Only now, because until here everyone's moves were entered.
+                game.resumed = mirror.is_some() && text.contains("\"resumed\":true");
                 return Some(game);
             }
         }
@@ -683,7 +809,7 @@ impl Game {
             });
         }
         let outlook = self.outlook();
-        let mine = seat == self.human || self.setup.mirror.is_some();
+        let mine = seat == self.human || self.mirrors();
         let judged = if mine { self.judge(&before) } else { None };
         self.record(&before, seat, moves, from, outlook, judged);
         self.version += 1;
@@ -742,10 +868,7 @@ impl Game {
         let (s, seat) = (&self.state, before.to_move());
         let mut list = vec![];
         plans(&start, &mut list);
-        // Spades from cults right after passing still belong to it.
-        let next_round = s.round != start.round && s.pending().is_none();
-        let elsewhere = s.is_over() || s.to_move() != seat || next_round;
-        if !elsewhere && !list.iter().any(|p| p.after == *s) {
+        if !decided(&start, s, seat, &list) {
             return None;
         }
         self.decision = None;
@@ -821,6 +944,8 @@ impl Game {
                 change: rest,
                 outlook,
                 judged: None,
+                before: *before,
+                moves: vec![],
             });
         }
         let to = self.log.len();
@@ -834,13 +959,123 @@ impl Game {
             change,
             outlook,
             judged,
+            before: *before,
+            moves: moves.to_vec(),
         });
         self.steps.extend(between);
+    }
+    /// All decisions so far. Entries of one decision belong together, and only
+    /// ending a turn is none.
+    fn turns(&self) -> Vec<Turn> {
+        let (mut all, mut open) = (vec![], None::<(usize, Vec<Move>, Vec<Plan>)>);
+        for (k, step) in self.steps.iter().enumerate() {
+            let Some(seat) = step.seat else { continue };
+            let (first, mut moves, list) = open.take().unwrap_or_else(|| {
+                let mut list = vec![];
+                plans(&step.before, &mut list);
+                (k, vec![], list)
+            });
+            moves.extend(&step.moves);
+            let start = &self.steps[first];
+            let now = self.steps.get(k + 1..).and_then(|s| s.iter().find(|s| s.seat.is_some()));
+            let now = now.map_or(self.state, |s| s.before);
+            if !decided(&start.before, &now, seat, &list) {
+                open = Some((first, moves, list));
+            } else if moves != [Move::EndTurn] {
+                let (before, from) = (start.before, start.from);
+                let played = Plan::of(&before, &moves);
+                all.push(Turn { seat, before, played, steps: first, from });
+            }
+        }
+        all
+    }
+    /// Looks back at a decision of the finished game, or at its end.
+    fn look_at(&mut self, at: usize) {
+        let (whole, turns) = match &self.review {
+            Some(r) => (r.whole.clone(), r.turns.clone()),
+            None if !self.state.is_over() => return,
+            None => {
+                let (turns, bookmarks) = (self.turns(), std::mem::take(&mut self.bookmarks));
+                let whole = Arc::new(self.clone());
+                self.bookmarks = bookmarks;
+                (whole, Arc::new(turns))
+            }
+        };
+        let at = at.min(turns.len());
+        (self.state, self.log, self.steps) = match turns.get(at) {
+            Some(t) => (t.before, whole.log[..t.from].to_vec(), whole.steps[..t.steps].to_vec()),
+            None => (whole.state, whole.log.clone(), whole.steps.clone()),
+        };
+        self.review = Some(Review { whole, turns, at });
+        self.version += 1;
+    }
+    /// Back to the finished game.
+    fn end_review(&mut self) {
+        if self.review.is_some() {
+            self.look_at(usize::MAX);
+            self.review = None;
+        }
+    }
+    /// Goes on with the game from the decision that is looked at. The person plays
+    /// their own seat, the bots the others. The finished game becomes a bookmark.
+    fn play_on(&mut self) -> bool {
+        let Some(from) = self.review.as_ref().and_then(|r| r.turn()).map(|t| t.from) else {
+            return false;
+        };
+        let (state, log, steps) = (self.state, self.log.clone(), self.steps.clone());
+        let origin = self.review.as_ref().map(|r| (r.whole.clone(), r.at));
+        self.end_review();
+        if !self.bookmarks.iter().any(|b| self.is_at(b)) {
+            self.bookmark(false);
+        }
+        // Undo only goes back to what was before this.
+        self.history.retain(|h| h.log < from);
+        (self.state, self.log, self.steps) = (state, log, steps);
+        (self.decision, self.go) = (None, false);
+        self.resumed = self.setup.mirror.is_some();
+        self.origin = origin;
+        self.version += 1;
+        true
+    }
+    /// Says so of a game that was opened from a file: then it is as after `play_on`.
+    fn goes_on_from(&mut self, mut whole: Game, at: usize) -> bool {
+        whole.look_at(at);
+        let same = |r: &Review| {
+            let from = r.turn()?.from;
+            let log =
+                |g: &Game| g.log.iter().take(from).map(|e| e.text.clone()).collect::<Vec<_>>();
+            let fits = self.log.len() >= from && self.setup.seed == whole.setup.seed;
+            (fits && log(self) == log(&whole)).then(|| r.whole.clone())
+        };
+        let Some(finished) = whole.review.as_ref().and_then(same) else { return false };
+        self.origin = Some((finished.clone(), at));
+        let mut game = (*finished).clone();
+        game.bookmark(false);
+        self.bookmarks.append(&mut game.bookmarks);
+        true
+    }
+    /// Back from there to looking at the finished game, at the same decision. What was
+    /// played since becomes a bookmark.
+    fn to_origin(&mut self) -> bool {
+        let Some((whole, at)) = self.origin.clone() else { return false };
+        self.switch_to((*whole).clone());
+        self.look_at(at);
+        true
+    }
+    /// Takes back the person's last move, and what came after it.
+    fn undo(&mut self) {
+        while let Some(old) = self.history.pop() {
+            self.restore(old);
+            // In a game from elsewhere the moves of others were entered too.
+            if self.enters() {
+                break;
+            }
+        }
     }
     /// What the person can do now: each option is a list of moves.
     fn options(&self) -> Vec<Vec<Move>> {
         let s = &self.state;
-        if !self.enters() || self.bidding() {
+        if self.review.is_some() || !self.enters() || self.bidding() {
             return vec![];
         }
         let mut buf = MoveList::new();
@@ -849,6 +1084,14 @@ impl Game {
         all.extend(by_converting(s));
         all
     }
+}
+
+/// Whether `seat` is done with the decision that began at `start`, with the plans `list`.
+fn decided(start: &State, s: &State, seat: usize, list: &[Plan]) -> bool {
+    // Spades from cults right after passing still belong to it.
+    let next_round = s.round != start.round && s.pending().is_none();
+    let elsewhere = s.is_over() || s.to_move() != seat || next_round;
+    elsewhere || list.iter().any(|p| p.after == *s)
 }
 
 /// The final points and lead that a bot's network expects for every seat, without
@@ -929,10 +1172,11 @@ fn main() {
 
 fn run() -> Result<(), String> {
     let (mut bot, mut think, mut port) = (Bot::Greedy, 1.0f64, 7878u16);
-    let (mut hint, mut saved) = (60u64, None);
+    let (mut hint, mut saved) = (None, None);
     let (mut extra, mut landscapes) = (true, true);
     let mut map = BASE_MAP;
     let mut auction = Some(Dealt::Picked);
+    let mut from = None;
     let mut args = std::env::args().skip(1);
     while let Some(k) = args.next() {
         if k == "--help" {
@@ -956,8 +1200,9 @@ fn run() -> Result<(), String> {
         match k.as_str() {
             "--bot" => bot = Bot::parse(&v)?,
             "--think" => think = v.parse().map_err(|_| format!("not a number: {v}"))?,
-            "--hint" => hint = v.parse().map_err(bad)?,
+            "--hint" => hint = Some(Duration::from_secs(v.parse().map_err(bad)?)),
             "--game" => saved = Some(v),
+            "--from" => from = Some(v),
             "--map" => map = find_map(&v).ok_or(format!("unknown map: {v}"))?,
             "--auction" if v == "none" => auction = None,
             "--auction" => {
@@ -980,7 +1225,11 @@ fn run() -> Result<(), String> {
     let listener =
         TcpListener::bind(("127.0.0.1", port)).map_err(|e| format!("port {port}: {e}"))?;
     let net = bot.mind().is_some().then(|| bot.clone());
-    let game = match saved {
+    let open = |path: &str| {
+        let text = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
+        Game::open(&text, net.clone()).ok_or(format!("{path}: not a saved game"))
+    };
+    let mut game = match saved {
         None => {
             let setup = Setup {
                 seed: clock() % 1_000_000_000,
@@ -994,19 +1243,23 @@ fn run() -> Result<(), String> {
                 loose: false,
                 mirror: None,
             };
-            Game::new(setup, net)
+            Game::new(setup, net.clone())
         }
-        Some(path) => {
-            let text = std::fs::read_to_string(&path).map_err(|e| format!("{path}: {e}"))?;
-            Game::open(&text, net).ok_or(format!("{path}: not a saved game"))?
-        }
+        Some(path) => open(&path)?,
     };
+    if let Some(from) = from {
+        let (path, at) = from.rsplit_once('@').ok_or("--from takes FILE@MOVE")?;
+        let at: usize = at.parse().map_err(|_| format!("not a number: {at}"))?;
+        if !game.goes_on_from(open(path)?, at.wrapping_sub(1)) {
+            return Err(format!("the game does not go on from move {at} of {path}"));
+        }
+    }
     let shared = Arc::new(Shared {
         game: Mutex::new(game),
         changed: Condvar::new(),
         bot,
         hint: Mutex::new(None),
-        hint_time: Duration::from_secs(hint),
+        hint_time: hint,
         threads,
     });
     let worker = shared.clone();
@@ -1029,13 +1282,21 @@ fn clock() -> u64 {
 fn play_bots(shared: &Shared) {
     let mut t = Thinker::default();
     let mut rng = Rng::new(clock());
-    let mut memory: Option<Memory> = None;
+    // What was read. It is only ever here, in `read` or in `memory`, so that both
+    // together stay within `MEMORY`.
+    let (mut memory, mut read) = (None::<Memory>, Looked::default());
     // The version in which nothing was left to read for the person's turn.
     let mut rested = None;
     // What the memory was read for, see `Game::chase`.
     let mut chase = false;
     let mut game = shared.game.lock().unwrap();
     loop {
+        if game.review.is_some() {
+            (memory, rested) = (None, None);
+            game = look_back(shared, game, &mut read);
+            continue;
+        }
+        read = Looked::default();
         if game.in_auction() {
             (memory, rested) = (None, None);
             game = auction_turn(shared, game, &mut t, &mut rng);
@@ -1046,37 +1307,33 @@ fn play_bots(shared: &Shared) {
             (memory, rested) = (None, None);
         }
         let bot = game.aimed(shared.bot.clone());
-        let big = match &bot {
-            Bot::Big(big, budget, set) if game.persistent => Some((big, *budget, *set)),
+        let all = match &bot {
+            Bot::Big(big, budget, set) => Some((big, *budget, *set)),
             _ => None,
         };
-        if big.is_none() || game.state.is_over() {
+        let big = all.filter(|_| game.persistent);
+        let turn = !game.state.is_over() && !game.enters();
+        // Without sharing only advice reads here, and only for the person's turn.
+        if all.is_none() || game.state.is_over() || big.is_none() && turn {
             (memory, rested) = (None, None);
         }
-        let turn = !game.state.is_over() && !game.enters();
-        let wanted = big.and_then(|_| shared.hint_wanted(game.version));
+        let wanted = all.and_then(|_| shared.hint_wanted(game.version));
         let rests = rested == Some(game.version) && wanted.is_none();
         let idle = big.is_none() || game.state.is_over() || rests;
-        if !turn && idle {
+        if !turn && idle && wanted.is_none() {
             game = shared.changed.wait(game).unwrap();
-            continue;
-        }
-        if !turn && wanted.is_none() && shared.hinting() {
-            // Advice that was asked for before the bots shared anything.
-            game = shared.changed.wait_timeout(game, Duration::from_millis(200)).unwrap().0;
             continue;
         }
         let (state, version) = (game.state, game.version);
         // In the middle of the person's decision: from where it started.
         let from = if turn { state } else { game.decision.unwrap_or(state) };
         drop(game);
-        let plan = if let Some((big, budget, set)) = big {
+        let reads = if wanted.is_some() { all } else { big };
+        let plan = if let Some((big, budget, set)) = reads {
             let m = memory.get_or_insert_with(|| Memory::new(big, &from, set, !turn));
             m.follow(big, &from, !turn);
-            if let Some((stop, asked, most)) = wanted {
-                let show = |best: &[Advice]| shared.update_hint(&stop, best, false);
-                let best = m.advise(big, &state, &asked, most, &stop, show);
-                shared.update_hint(&stop, &best, true);
+            if let Some(wanted) = wanted {
+                wanted.work_out(shared, m, big, &state, positions_kept(&set));
                 game = shared.game.lock().unwrap();
                 continue;
             }
@@ -1109,6 +1366,57 @@ fn play_bots(shared: &Shared) {
             game.go = false;
         }
     }
+}
+
+/// What was read about decisions of a finished game, the last one looked at first.
+#[derive(Default)]
+struct Looked {
+    /// Of which game and for which goal.
+    of: Option<(Arc<Game>, bool)>,
+    list: Vec<(usize, Memory)>,
+}
+
+/// Looking back at a game: works out the advice for the decision that is shown. What was
+/// read for the ones before is kept as long as there is room.
+fn look_back<'a>(
+    shared: &'a Shared,
+    game: MutexGuard<'a, Game>,
+    read: &mut Looked,
+) -> MutexGuard<'a, Game> {
+    let review = game.review.as_ref().expect("looking back");
+    let same = |(whole, chase): &(Arc<Game>, bool)| {
+        Arc::ptr_eq(whole, &review.whole) && *chase == game.chase
+    };
+    if !read.of.as_ref().is_some_and(same) {
+        *read = Looked { of: Some((review.whole.clone(), game.chase)), list: vec![] };
+    }
+    let (at, state) = (review.at, game.state);
+    let bot = game.aimed(shared.bot.clone());
+    let (Bot::Big(big, _, set), Some(wanted)) = (&bot, shared.hint_wanted(game.version)) else {
+        return shared.changed.wait(game).unwrap();
+    };
+    drop(game);
+    let list = &mut read.list;
+    let mut m = match list.iter().position(|(k, _)| *k == at) {
+        Some(k) => list.remove(k).1,
+        None => Memory::new(big, &state, *set, true),
+    };
+    let all = positions_kept(set);
+    let others = |list: &[(usize, Memory)]| list.iter().map(|(_, m)| m.size()).sum::<usize>();
+    while others(list) > all / 2 {
+        list.pop();
+    }
+    loop {
+        // Those before only give way once this one needs all the room.
+        let end = wanted.work_out(shared, &mut m, big, &state, all - others(list));
+        if end != End::Full || list.is_empty() {
+            break;
+        }
+        list.clear();
+        shared.reopen_hint(&wanted.stop);
+    }
+    list.insert(0, (at, m));
+    shared.game.lock().unwrap()
 }
 
 /// What the bots do in an auction: one pick or one bid, or waiting for the person.
@@ -1206,6 +1514,16 @@ fn answer(stream: TcpStream, shared: &Arc<Shared>, port: u16) -> std::io::Result
                     number("v") == Some(game.version) && number("seed") == Some(game.setup.seed);
                 ("200 OK", JSON, if same { "{}".into() } else { describe(&game) })
             }
+            // The finished game, while `/state` says how it was at some decision.
+            ("GET", "/whole") => {
+                let game = shared.game.lock().unwrap();
+                let whole = game.review.as_ref().map(|r| r.whole.clone());
+                ("200 OK", JSON, describe(whole.as_deref().unwrap_or(&game)))
+            }
+            ("POST", "/stop") => {
+                shared.stop_hint();
+                ("200 OK", JSON, shared.describe_hint())
+            }
             ("GET", "/deal") => ("200 OK", JSON, describe_deal()),
             ("GET", "/hint") => ("200 OK", JSON, shared.describe_hint()),
             ("POST", "/hint" | "/ask") => {
@@ -1217,12 +1535,27 @@ fn answer(stream: TcpStream, shared: &Arc<Shared>, port: u16) -> std::io::Result
             (
                 "POST",
                 "/move" | "/bid" | "/undo" | "/new" | "/restart" | "/pause" | "/next"
-                | "/persistent" | "/chase" | "/bookmark" | "/back" | "/forget",
+                | "/persistent" | "/chase" | "/bookmark" | "/back" | "/forget" | "/review"
+                | "/resume" | "/origin",
             ) => {
                 let mut game = shared.game.lock().unwrap();
                 let before = game.version;
                 let mut wrong = None;
                 match path {
+                    "/review" => match number("at") {
+                        Some(at) => game.look_at(at as usize),
+                        None => game.end_review(),
+                    },
+                    "/resume" => {
+                        if number("v") == Some(game.version) {
+                            game.play_on();
+                        }
+                    }
+                    "/origin" => {
+                        game.to_origin();
+                    }
+                    // Those are about a game that goes on.
+                    "/undo" | "/bookmark" | "/bid" if game.review.is_some() => {}
                     "/move" => {
                         let options = game.options();
                         let pick = number("i").and_then(|i| options.get(i as usize));
@@ -1250,9 +1583,7 @@ fn answer(stream: TcpStream, shared: &Arc<Shared>, port: u16) -> std::io::Result
                         }
                     }
                     "/undo" => {
-                        if let Some(old) = game.history.pop() {
-                            game.restore(old);
-                        }
+                        game.undo();
                     }
                     "/bookmark" => {
                         if number("v") == Some(game.version) && game.enters() {
@@ -1597,6 +1928,30 @@ fn describe_auction(g: &Game) -> String {
     )
 }
 
+/// Where the person is when looking back: every decision as its seat and the entry of
+/// the log it begins with, and what was played in the one that is shown.
+fn describe_review(g: &Game) -> String {
+    let Some(r) = &g.review else { return "null".into() };
+    let map = g.state.map();
+    let next = r.turns.get(r.at + 1).map_or(r.whole.log.len(), |t| t.from);
+    let (played, hexes) = r.turn().map_or((vec![], 0), |t| {
+        let steps = r.whole.steps[t.steps..].iter().take_while(|s| s.from < next);
+        let own = steps.filter(|s| s.seat == Some(t.seat));
+        own.fold((vec![], 0), |(mut all, hexes), s| {
+            all.extend(s.moves.iter().map(|m| m.on(map).to_string()));
+            (all, hexes | s.hexes)
+        })
+    });
+    format!(
+        "{{\"at\":{},\"whole\":{},\"turns\":{},\"played\":{},\"hexes\":{}}}",
+        r.at,
+        r.whole.version,
+        list(r.turns.iter(), |t| format!("[{},{}]", t.seat, t.from)),
+        list(played, |m| text(&m)),
+        list(Bits(hexes), |h| h.to_string())
+    )
+}
+
 fn describe(g: &Game) -> String {
     let (s, map) = (&g.state, g.state.map());
     let hexes = list(0..HEXES as u8, |h| {
@@ -1741,10 +2096,10 @@ fn describe(g: &Game) -> String {
         "{{\"version\":{},\"seed\":{},\"human\":{},\"mover\":{},\"over\":{},\"round\":{},\
          \"question\":{},\"undo\":{},\"hints\":{},\"asks\":{},\"paused\":{},\"persistent\":{},\"chase\":{},\"waits\":{},\"hexes\":{hexes},\"players\":{players},\
          \"options\":{options},\"log\":{log},\"steps\":{steps},\"order\":{:?},\"passOrder\":{},\"extraTiles\":{},\"landscapes\":{},\
-         \"map\":\"{}\",\"top\":{},\"maps\":{},\
+         {HEX_NAMES},\"map\":\"{}\",\"top\":{},\"maps\":{},\
          \"scoring\":{},\"cards\":{},\"coins\":{:?},\"favorsLeft\":{:?},\"townsLeft\":{:?},\
-         \"powerUsed\":{},\"spaces\":{:?},\"auction\":{},\"chosen\":{},\"mirror\":{},\
-         \"cardNames\":{},\"favorNames\":{},\"townNames\":{},\"powerNames\":{},\"powerCost\":{:?},\"bookmarks\":{}}}",
+         \"powerUsed\":{},\"spaces\":{:?},\"auction\":{},\"chosen\":{},\"mirror\":{},\"resumed\":{},\"origin\":{},\
+         \"cardNames\":{},\"favorNames\":{},\"townNames\":{},\"powerNames\":{},\"powerCost\":{:?},\"bookmarks\":{},\"review\":{}}}",
         g.version,
         g.setup.seed,
         g.human,
@@ -1788,12 +2143,15 @@ fn describe(g: &Game) -> String {
         describe_auction(g),
         g.setup.choose,
         g.setup.mirror.map_or("null".into(), |m| m.describe()),
+        g.resumed,
+        g.origin.as_ref().map_or("null".into(), |o| o.1.to_string()),
         names(&BONUS_NAMES),
         names(&FAVOR_NAMES),
         names(&TOWN_NAMES),
         names(&ACT_NAMES),
         ACT_COST,
         bookmarks,
+        describe_review(g),
     )
 }
 
@@ -2064,6 +2422,184 @@ mod tests {
         assert!(spades[..3].iter().all(|&n| n > 0), "{spades:?}");
     }
 
+    /// Every decision of a finished game can be looked back at, and afterwards the
+    /// game is as it was.
+    #[test]
+    fn looking_back_goes_through_the_whole_game() {
+        for (k, auction) in [None, Some(Dealt::Random), None].into_iter().enumerate() {
+            let (mut rng, mut alone) = (Rng::new(k as u64 + 5), 0);
+            let setup = if k == 2 { elsewhere("", "").unwrap() } else { setup(k as u64, auction) };
+            let mut g = Game::new(setup, None);
+            g.look_at(3);
+            assert!(g.review.is_none() && g.version == 0);
+            while !g.state.is_over() {
+                step(&mut g, &mut rng);
+            }
+            let (before, decided) = (told(&g), g.history.len());
+            g.look_at(usize::MAX);
+            let n = g.review.as_ref().unwrap().turns.len();
+            assert!(n > 60 && g.state.is_over());
+            for at in 0..=n {
+                let version = g.version;
+                g.look_at(at);
+                let r = g.review.clone().unwrap();
+                assert!(r.at == at && g.version > version && g.options().is_empty());
+                let Some(t) = r.turn() else { break };
+                assert!(g.state == t.before && g.enters() && g.mover() == Some(t.seat));
+                assert!(r.whole.log[..g.log.len()]
+                    .iter()
+                    .zip(&g.log)
+                    .all(|(a, b)| a.text == b.text));
+                assert!(describe(&g).contains(&format!("\"review\":{{\"at\":{at},")));
+                // What was played leads to the next decision, sometimes after only
+                // ending the turn.
+                let mut next = t.played.expect("no decision is that long").after;
+                let then = r.turns.get(at + 1).map_or(r.whole.state, |t| t.before);
+                if next != then && next.try_apply(Move::EndTurn).is_ok() {
+                    alone += 1;
+                }
+                assert!(next == then, "game {k}, decision {at} of {n}");
+            }
+            assert!(alone < n / 2);
+            g.look_at(10);
+            g.end_review();
+            assert!(told(&g) == before && g.history.len() == decided && g.review.is_none());
+            // Another game can begin from there, or a bookmark come back.
+            g.look_at(10);
+            g.bookmarks.push(Bookmark { id: 7, name: "a".into(), left: false, game: g.clone() });
+            g.bookmarks[0].game.end_review();
+            assert!(g.go_to(7) && g.review.is_none() && g.state.is_over());
+        }
+    }
+
+    /// From any decision the game can go on, with bots at the other seats.
+    #[test]
+    fn a_finished_game_goes_on_from_a_decision() {
+        for mirror in [true, false] {
+            let setup = if mirror { elsewhere("", "").unwrap() } else { setup(4, None) };
+            let (mut g, mut rng) = (Game::new(setup, None), Rng::new(6));
+            assert!(!g.play_on());
+            while !g.state.is_over() {
+                step(&mut g, &mut rng);
+            }
+            let end = g.state;
+            g.look_at(usize::MAX);
+            // After the last decision there is nothing to play.
+            assert!(!g.play_on() && g.review.is_some());
+            let turns = g.review.as_ref().unwrap().turns.clone();
+            for at in [0, 30, turns.len() / 2, turns.len() - 1] {
+                g.look_at(at);
+                assert!(g.play_on() && g.review.is_none() && g.state == turns[at].before);
+                assert!(g.log.len() == turns[at].from && !g.mirrors());
+                let mine = turns[at].seat == g.human;
+                assert!(g.enters() == mine && g.options().is_empty() != mine);
+                // Saved and opened it goes on in the same way.
+                let mut back = Game::open(&describe(&g), None).expect("opens");
+                assert!(back.state == g.state && back.resumed == mirror);
+                let file = |g: &Game| Game::open(&describe(g), None).unwrap();
+                let whole = file(&g.bookmarks.iter().find(|b| b.game.state == end).unwrap().game);
+                // Not from a later move than where they are, nor from the end.
+                assert!(!back.goes_on_from(file(&whole), turns.len()) && back.origin.is_none());
+                assert!(at + 1 == turns.len() || !back.goes_on_from(file(&whole), at + 1));
+                assert!(back.goes_on_from(whole, at) && back.bookmarks.len() == 1);
+                let mut again = back.clone();
+                assert!(again.to_origin() && again.state == turns[at].before);
+                assert!(again.review.as_ref().unwrap().whole.state == end);
+                assert!(back.enters() == mine && back.history.len() == g.history.len());
+                // Going back stops at an own decision, or at the very beginning.
+                back.undo();
+                assert!(back.enters() || back.history.is_empty());
+                let (log, own) = (g.log.len(), g.human);
+                while !g.state.is_over() {
+                    step(&mut g, &mut rng);
+                }
+                while g.history.last().is_some_and(|h| h.log >= log) {
+                    assert!(g.history.last().unwrap().state.to_move() == own);
+                    g.undo();
+                }
+                // Back to the same decision of the finished game, and what was played is kept.
+                let (played, marks) = (g.state, g.bookmarks.len());
+                assert!(g.to_origin() && g.state == turns[at].before);
+                let r = g.review.as_ref().unwrap();
+                assert!(r.at == at && r.whole.state == end && g.mirrors() == mirror);
+                assert!(g.bookmarks.len() <= marks + 1);
+                // Not twice, if it went exactly like the finished game.
+                assert!(g.bookmarks.iter().any(|b| b.game.state == played));
+                assert!(played == end || g.bookmarks.iter().any(|b| b.game.origin.is_some()));
+                // From there it can go on again, and back again.
+                assert!(g.play_on() && g.to_origin() && g.review.as_ref().unwrap().at == at);
+                // The finished game is still there.
+                let whole = g.bookmarks.iter().find(|b| b.game.state.is_over()).unwrap();
+                assert!(!whole.left && whole.game.log.len() > log);
+                let id = whole.id;
+                assert!(g.go_to(id) && g.state == end && g.mirrors() == mirror);
+            }
+        }
+    }
+
+    /// The advice while looking back: about the right decision, with what was played,
+    /// without an end until it is stopped, and going on from there.
+    #[test]
+    fn looking_back_gives_advice() {
+        use hexterra::ai::{big::Big, net::Net, search::Settings};
+        let small = Arc::new(Net::new(&mut Rng::new(2)));
+        let big = Arc::new(Big::new(Some(small), |_, size| Ok(vec![0; size])));
+        let set = Settings { width: 4, ..Settings::default() };
+        let (mut g, mut rng) = (Game::new(elsewhere("", "").unwrap(), None), Rng::new(3));
+        while !g.state.is_over() {
+            step(&mut g, &mut rng);
+        }
+        let bot = Bot::Big(big, Budget::Nodes(0), set);
+        g.net = Some(bot.clone());
+        let shared = Arc::new(Shared {
+            game: Mutex::new(g),
+            changed: Condvar::new(),
+            bot,
+            hint: Mutex::new(None),
+            hint_time: None,
+            threads: 1,
+        });
+        let worker = shared.clone();
+        std::thread::spawn(move || play_bots(&worker));
+        let lines = || -> f32 {
+            shared.hint.lock().unwrap().as_ref().unwrap().best.iter().map(|a| a.lines).sum()
+        };
+        let until = |what: &dyn Fn() -> bool| {
+            let begin = Instant::now();
+            while !what() {
+                assert!(begin.elapsed() < Duration::from_secs(20), "nothing came");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        let mut read = vec![];
+        for at in [40, 41, 40] {
+            let version = {
+                let mut g = shared.game.lock().unwrap();
+                g.look_at(at);
+                shared.drop_hint();
+                g.version
+            };
+            shared.give_hint(version, None);
+            until(&|| lines() > 500.0);
+            let game = shared.game.lock().unwrap();
+            let played = game.review.as_ref().unwrap().turn().unwrap().played.unwrap();
+            drop(game);
+            let hint = shared.hint.lock().unwrap();
+            let h = hint.as_ref().unwrap();
+            assert!(h.version == version && h.end.is_none() && h.best.len() <= SHOWN + 1);
+            let own = h.best.iter().filter(|a| h.was_played(a)).count();
+            assert!(own == 1 && h.played.unwrap().after == played.after);
+            drop(hint);
+            shared.stop_hint();
+            until(&|| !shared.hinting());
+            assert!(shared.hint.lock().unwrap().as_ref().unwrap().end == Some(End::Stopped));
+            read.push(lines());
+            // Asking again goes on from what was read.
+            shared.give_hint(version, None);
+            until(&|| lines() > *read.last().unwrap());
+        }
+    }
+
     #[test]
     fn bots_leave_a_game_from_elsewhere_alone() {
         for mirror in [true, false] {
@@ -2079,7 +2615,7 @@ mod tests {
                 changed: Condvar::new(),
                 bot: Bot::Greedy,
                 hint: Mutex::new(None),
-                hint_time: Duration::from_secs(1),
+                hint_time: Some(Duration::from_secs(1)),
                 threads: 1,
             });
             let worker = shared.clone();
@@ -2132,7 +2668,17 @@ mod tests {
             if file.extension().is_some_and(|e| e == "json") {
                 let text = std::fs::read_to_string(&file).unwrap();
                 let g = Game::open(&text, None).unwrap_or_else(|| panic!("{}", file.display()));
-                assert!(log(&describe(&g)) == log(&text), "{}", file.display());
+                let now = log(&describe(&g));
+                if text.contains(HEX_NAMES) {
+                    assert!(now == log(&text), "{}", file.display());
+                } else {
+                    // Other names for the hexes, but the same moves; and it opens again.
+                    let verbs =
+                        |l: &str| l.replace("R~", "").replace(|c: char| c.is_ascii_digit(), "");
+                    assert!(verbs(&now) == verbs(&log(&text)), "{}", file.display());
+                    let again = Game::open(&describe(&g), None).unwrap();
+                    assert!(log(&describe(&again)) == now && again.state == g.state);
+                }
                 assert!(text.contains("\"mirror\":{") == g.setup.mirror.is_some());
             }
         }

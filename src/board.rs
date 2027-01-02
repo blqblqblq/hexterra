@@ -95,8 +95,35 @@ impl Map {
     pub fn links(&self) -> &[(u8, u8)] {
         &self.ends[..self.link_count]
     }
-    /// "E7": row letter, then column counted from 1, rivers included.
+    /// "E7", the seventh land hex of row E, as Board Game Arena and
+    /// terra.snellman.net have it. "R~B3" is the third river hex of row B.
     pub fn hex_name(&self, h: u8) -> String {
+        let (r, _) = row_col(h);
+        let (kind, river) = match self.river >> h & 1 == 1 {
+            true => (self.river, "R~"),
+            false => (self.land, ""),
+        };
+        // This hex counts too, whatever it is.
+        let nth =
+            1 + (kind >> row_start(r) & ((1 << (h as usize - row_start(r))) - 1)).count_ones();
+        format!("{river}{}{nth}", (b'A' + (r - self.top) as u8) as char)
+    }
+    /// The hex that `hex_name` calls so.
+    pub fn hex_named(&self, name: &str) -> Option<u8> {
+        let (kind, name) = match name.strip_prefix("R~") {
+            Some(rest) => (self.river, rest),
+            None => (self.land, name),
+        };
+        let row = self.top + (*name.as_bytes().first()? as usize).checked_sub(b'A' as usize)?;
+        let nth: usize = name.get(1..)?.parse().ok()?;
+        if row >= ROWS || nth == 0 {
+            return None;
+        }
+        (0..row_len(row)).map(|c| hex_at(row, c)).filter(|&h| kind >> h & 1 == 1).nth(nth - 1)
+    }
+    /// How hexes were called before 2 January 2027: by column, rivers included.
+    /// For games that were saved like that.
+    pub fn old_hex_name(&self, h: u8) -> String {
         let (r, c) = row_col(h);
         format!("{}{}", (b'A' + (r - self.top) as u8) as char, c + 1)
     }

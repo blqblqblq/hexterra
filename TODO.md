@@ -192,7 +192,7 @@
       both players, were what small3 wanted itself. So nothing to gain here; the bridge is the better lead.
       Two more misjudged moments from that game (`nets/results/disagree-halflings-alchemists-1-jan.txt`): the Halflings'
       2 water instead of 1 earth with the sanctuary in round 1, judged -5.2, played out -0.5 +-0.5 (even); and the
-      Alchemists digging F12 and F10 with two spades in round 1, rather than building on E4, judged -2.1, played
+      Alchemists digging F7 and F5 with two spades in round 1, rather than building on E4, judged -2.1, played
       out +13.5 +-1.1. Worth a look together with the bridge: what do these have in common?
       What is known (1 Jan, positions of small3-real, 283 files, judged by big6):
       - Of the players other than Halflings, Alchemists and Dwarves 1% have an upgrade in round 3, 3% in
@@ -203,7 +203,7 @@
       - The user's two upgrades played out against the favourite of small3, in points of lead
         (small3 400 games a move, big6 300): round 3 -7.4 +-0.5 and -8.7 +-0.7, small3 thought -8.0: fair.
         Round 4 +7.0 +-0.5 and -0.4 +-0.6, small3 thought -1.3: depends on who plays on, so unclear.
-      - The bridge A3-C3 in round 5 was the real surprise: small3 thought it 13.5 points worse than building on A2,
+      - The bridge A3-C1 in round 5 was the real surprise: small3 thought it 13.5 points worse than building on A2,
         played out it was +9.3 +-0.5 better by small3 and +11.8 +-0.5 by big6.
         After it the user placed the Swarmlings' landscape on A2, which brought an 11-point town tile at
         once. Perhaps it does not see that a bridge prepares this; not looked into yet. Same kind of
@@ -220,7 +220,7 @@
         -5.1 on average, so no general bias, but 3 points off per decision beyond luck. Bridges in general
         (401) are judged right: +0.2 +-0.2. Options after which a town is ready for the next turn
         (366) are 0.8 +-0.2 points better than it thinks. (`examples/blind.rs`, results in `nets/results/blind`.)
-      - The Alchemists' F12 and F10 are something else, no single jump: after building on E4 the expected lead
+      - The Alchemists' F7 and F5 are something else, no single jump: after building on E4 the expected lead
         sinks slowly from +7 to -3 during rounds 1 to 3. At the end the area is 7.7 buildings against 11.0 and brings
         2.1 points against 9.9. So it seems not to see so early that E4 leaves the buildings apart. One example only.
       - [ ] Still to do: how often it happens to the Swarmlings (`ONLY=grow` of `blind`), what big6 thinks,
@@ -347,7 +347,7 @@
       lead 8.0 +-0.4 against 2.1 +-0.4. Only waiting, with the priest to fire: 3.5 +-0.4.
       Played by the user (`games/2026-12-30-dwarves-wait.json`, won 144 to 141) small-maps expected
       a lead of about 0 until late in round 6, and it became 19.7. The jump of +10.7 is at the
-      town with F11: a turn earlier it did not see that the double dig and the town both fit.
+      town with F6: a turn earlier it did not see that the double dig and the town both fit.
       Before small3: make a new copy of `big` for its games, with the new rule for the
       second spade (`CLAUDE.md`) and the better ways to pay (`Payment` in `plan.rs`).
       The first 2.5M positions all start with 20 points. The games added after that, for the
@@ -584,6 +584,27 @@
     out to bid better, and the small3-auction training (about half of what small3 learned had
     auction starts already).
   - Measure the user by their lead rather than by wins, without the bot's advice.
+
+## Digging halfway with workers (the user, 2 Jan 2027)
+- [x] The bots could not do it, so neither could the advice. Now they can, one step at a time, when digging is
+      upgraded twice: towards their own colour, or out of an opponent's colour (to block). Offered in 3.4% of all
+      decisions, 11 options on top of about 90. `examples/halves.rs`, small3 at all seats, from the first such
+      dig on with against without (results in `nets/results/halves-small3.txt`), lead in the games it came up in:
+
+      | | games with it | lead there | over all games |
+      |---|---|---|---|
+      | all factions, one look | 7.9% | -0.2 +-0.3 | -0.01 +-0.02 |
+      | all factions, own 4 | 7.5% | 0.0 +-0.2 | 0.00 +-0.02 |
+      | all, the best one always judged | 8.9% | -0.4 +-0.3 | -0.03 +-0.03 |
+      | Dwarves, own 4 | 2.6% | +0.7 +-0.3 | +0.02 +-0.01 |
+      | Dwarves at any digging level, own 4 | 8.0% | +1.0 +-0.2 | +0.08 +-0.02 |
+
+      So blocking like this gains nothing yet, but small3 never practised it. Not measured: reading ahead.
+- [x] Dwarves and Fakirs get 4 points per tunnel or flight, so with those they may at any digging level (the
+      user). Own 4, 2,000 games each, other ones than above: Dwarves 9.4% of games, lead there +1.0 +-0.2, over
+      all +0.10 +-0.02; Fakirs 11.4%, +0.5 +-0.2, over all +0.05 +-0.02. Nearly always in round 6.
+- [ ] See whether blocking gains something once a network has practised with it (any new training has it,
+      with a new copy of `big.exe`).
 
 ## Later
 - [ ] Ask whether `D:/hexterra/positions/teacher-run3/for-training-big1` (32 GB, old format) can go.

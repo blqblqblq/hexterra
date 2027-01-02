@@ -11,7 +11,8 @@ use std::sync::Mutex;
 fn find(s: &State, t: &str) -> Option<Move> {
     let mut l = MoveList::new();
     s.legal_moves(&mut l);
-    let r = l.iter().copied().find(|m| m.to_string() == t);
+    // That file has the old names of the hexes.
+    let r = l.iter().copied().find(|m| m.in_game(s.map(), true) == t);
     r
 }
 fn main() {

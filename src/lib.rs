@@ -26,7 +26,7 @@ mod moves;
 mod rng;
 mod state;
 
-pub use moves::{Conv, Move, MoveList, PASS_FINAL};
+pub use moves::{Conv, Move, MoveList, HEX_NAMES, PASS_FINAL};
 pub use rng::Rng;
 pub use state::{
     Config, Extra, FinalScore, IllegalMove, NextIncome, Pending, Phase, Player, Price, State, NONE,

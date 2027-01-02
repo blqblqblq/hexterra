@@ -314,8 +314,6 @@ fn print_board(s: &State, color: bool) {
         0 => println!("\nSetup"),
         r => println!("\nRound {r} of {ROUNDS}"),
     }
-    print!("    ");
-    (1..=13).for_each(|c| print!("{c:<5}"));
     println!("(rows {} sit half a hex to the right)", ["B, D, F, H", "A, C, E, G, I"][map.top]);
     for r in map.top..map.top + MAP_ROWS {
         print!("{} {}", (b'A' + (r - map.top) as u8) as char, if r % 2 == 1 { "   " } else { " " });
@@ -355,7 +353,18 @@ fn print_board(s: &State, color: bool) {
             }
         }
         println!();
+        // The names of the hexes, without the letter of the row.
+        print!("  {}", if r % 2 == 1 { "   " } else { " " });
+        for h in (0..row_len(r)).map(|c| hex_at(r, c)) {
+            let nth = match map.land >> h & 1 == 1 {
+                true => map.hex_name(h)[1..].to_string(),
+                false => String::new(),
+            };
+            print!("{nth:<5}");
+        }
+        println!();
     }
+    println!("Numbers under a row name its land, as in E7");
     println!("Y yellow, N brown, K black, B blue, G green, S gray, R red, ~~ river");
     println!("1D = player 1's Dwelling; T trading house, E temple, H stronghold, A sanctuary");
     if s.landscapes {

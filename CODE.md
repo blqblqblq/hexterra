@@ -16,7 +16,7 @@ Written 29 Dec 2026 from the code and the logs.
 | `src/builder.rs` | random boards: `random_map`, the rules in `flaw` (the real boards pass them), 5 ms per board on one thread; `big boards FILE` writes many to a file |
 | `src/auction.rs` | `Auction`: bids for the factions before a game, without a `State`; `Dealt`: how the four get on offer; `choice`: what a bot bids |
 | `src/moves.rs` | `Move` (4 bytes) and its text form |
-| `src/ai/plan.rs` | `plans`: every sensible complete decision (a `Plan`: action, conversions, follow-ups). `Payment::cover` finds at most three ways to pay for an action (`First`), four for Alchemists; since 30 Dec none that is simply worse than another (`payments_waste_nothing` tries them all) |
+| `src/ai/plan.rs` | `plans`: every sensible complete decision (a `Plan`: action, conversions, follow-ups). Since 2 Jan 2027 with digging upgraded twice also one step at a time without reaching the own colour (`useful`, `digs_halfway`): towards it, or out of an opponent's colour. Dwarves and Fakirs may at any level by tunnel or carpet, for the 4 points. No practice games had that yet. `Payment::cover` finds at most three ways to pay for an action (`First`), four for Alchemists; since 30 Dec none that is simply worse than another (`payments_waste_nothing` tries them all) |
 | `src/ai/features.rs` | inputs of the small `.net` networks; its dense part is also input of the `.pt` ones |
 | `src/ai/big.rs` | everything of the `.pt` networks on the Rust side: inputs, options, practice games, matches, the link to Python |
 | `src/ai/taste.rs` | `Taste`: what a player is after: extra points per town or building in the area, the strongest opponents counting more, the chance of winning |
@@ -39,9 +39,10 @@ Written 29 Dec 2026 from the code and the logs.
 | `big/causes.py` | short trainings with one change each, then matches: which part of a training does harm |
 | `big/play.py` | a network plays itself and saves games, without learning; `--boards --mix --quick` as in `live.py` |
 | `big/humans.py` | the monthly files of terra.snellman.net in a short form, without names |
+| `big/bga.py` | a finished game on Board Game Arena, from the page saved by hand (Dutch), to a saved game of the board; see "Games from Board Game Arena" |
 | `big/party.py` | up to four different networks at a table, each with its own goal: `A.pt B.pt,look=4,strong=10`; `--auction`, `--factions`, `--strongholds` (how often who builds it in round 1) |
 | `big/match.py`, `serve.py`, `label.py` | a match; answers for boards and `ai` (`CARD=0.2` in the environment: at most that share of the card); positions for copying into a `.net` |
-| `examples/` | `jumps` (surprises), `climb` (whether what a network expects rises during a game, on instinct or reading ahead), `disagree` (plays out a person's move and the network's favourite from saved games, to see who was right; with `ONLY="text"` only moves with that text; also games with an auction or copied from elsewhere. It judges the moves of the seat in `human`: change that number in a copy of the file for another player; `TRACE=1` also shows what the network expects after each of the next decisions), `blind` (what a network judges wrongly: plays out its favourite and another option in many positions, and prints per decision in what the two differ; `ONLY=bridge`, `landtown`, `town` or `grow`), `foresight` (how much its own expected lead rises with its own move, by kind of move: what it did not see coming), `spades` (what it costs to be forced to upgrade digging: the same games with and without), `pace` (lines per second), `persistent`, `digging`, `bench`, `boards` (a page of random boards) |
+| `examples/` | `jumps` (surprises), `climb` (whether what a network expects rises during a game, on instinct or reading ahead), `disagree` (plays out a person's move and the network's favourite from saved games, to see who was right; with `ONLY="text"` only moves with that text, with `AGAINST="text"` against the best option with that text; also games with an auction or copied from elsewhere, with or without one. It judges the moves of the seat in `human`: change that number in a copy of the file for another player; `TRACE=1` also shows what the network expects after each of the next decisions), `blind` (what a network judges wrongly: plays out its favourite and another option in many positions, and prints per decision in what the two differ; `ONLY=bridge`, `landtown`, `town` or `grow`), `foresight` (how much its own expected lead rises with its own move, by kind of move: what it did not see coming), `spades` (what it costs to be forced to upgrade digging: the same games with and without), `halves` (the same for digging halfway with workers, from the first time on), `pace` (lines per second), `persistent`, `digging`, `bench`, `boards` (a page of random boards) |
 
 ## The engine
 
@@ -282,7 +283,7 @@ positions; Python writes back the answers.
 
 `board.rs` serves `board.html` (built into the program: rebuild after a change) on
 port 7878. `GET /state` is everything as JSON and also the format of saved games;
-`POST /move /bid /undo /bookmark /back /forget /new /restart /pause /next /persistent /chase /hint /ask`. One thread,
+`POST /move /bid /undo /bookmark /back /forget /new /restart /pause /next /persistent /chase /hint /ask /stop /review`, `GET /whole`. One thread,
 `play_bots`, plays the bots. `Game::open` replays a saved game from its log text, so
 changing how moves are written breaks old games. `Setup` is what a new game begins with. "Extra tiles" and "landscapes" are
 two separate boxes for a new game, both on by default (the user, 29 Dec); only here,
@@ -310,6 +311,22 @@ goal as `Taste::strong`: own points minus the others' average with weights exp((
 Reading ahead then assumes that everybody plays like that. Elsewhere: `FILE.pt@200,strong=20`. Advice has both:
 `lead`, and `worth`, which the page shows and sorts by while the box is on. It is not in saved games.
 
+**Advice** (2 Jan 2027, the user): no time limit, unless `--hint` gives one. `advise` in `search.rs` goes over
+all options again and again, each pass twice as long, until `stop`, all is known (`End`), or there is no room. All
+that is read for a big network is in the thread `play_bots`, so that together it stays under `MEMORY` (2 GB,
+`positions_kept`: 448,000 at 4 options, 4.4 KB each); a fifth of that is kept free for advice. When full, it forgets the
+trees of the worst options and goes on with the best ones (`make_room`). Once asked for in a game (or after "Play on from
+here") the page asks again by itself at every turn of the person (`follows` in `board.html`), until its box is unticked.
+
+**Looking back** (2 Jan 2027): `Game::look_at(n)` (`POST /review?at=N`, without `at` back to the end) makes the
+`Game` as it was before decision n of the finished game; `Review::whole` has all of it, for the graph. `Game::turns`
+puts entries that belong together in one decision (`decided`); only ending a turn is none. Nobody can play
+meanwhile (`options` is empty). `look_back` works out the advice, with `About::Played`: what was played is read as far as
+the best four. What was read for decisions before is kept in at most half of the memory. `Game::play_on` (`POST /resume`) goes on from there and keeps the finished game as a bookmark. In a
+mirrored game that sets `Game::resumed`: from then on the bots play the other seats (`Game::mirrors` is false; the
+page gets `mirror` as null and keeps it as `copy`). `Game::origin` has the finished game and that decision, for
+`to_origin` (`POST /origin`, "Back to analysis"); only in memory, so for a game opened from a file `--from FILE@MOVE` has to say it. Use `GET /whole` to save a game while it is open like this.
+
 **Mirroring a game from elsewhere** (1 Jan 2027): `Setup::mirror` holds a `Mirror`: factions, starting
 points, round tiles and bonus cards. `Mirror::read` checks them, for `POST /new?mirror=1&...` (400 with
 `error` if it can't be) as well as for saved games. With `auction=2` the person also enters everyone's bids
@@ -322,12 +339,25 @@ random start. In `/state`, `mirror` is null or that set-up; files from before do
 tiles" then only means the town tiles: the extra bonus card and round tile are in play if they are
 chosen. Always the usual rule for the second spade (the user).
 
+### Games from Board Game Arena (2 Jan 2027)
+The user saves the page of the finished game with Ctrl+S ("Webpage, Complete"); the game is in
+`PAGE_files/terramystica.html`. **No program may fetch anything from that site** (its terms). Then, with a
+second board whose game may be lost (`board.exe --port 7901 --bot greedy`):
+`big/.venv/Scripts/python.exe big/bga.py PAGE.html games/NAME.json --port 7901`, one second. Open the result
+with `--game` and a network: it has the evaluation and an opinion of every decision.
+- Its names of hexes are ours too since 2 Jan 2027, see `CLAUDE.md`.
+- The log does not say which bonus card was taken. `Player` tries the cards that fit the coins on
+  them, their actions and their points, and goes back if the income of the next round is wrong.
+- After every turn all points must be those of the log, and the results too, or nothing is saved.
+- Its auction (everyone bids on all at once) is left out: the game begins with the points it gave.
+- Known: only the lines of games seen so far (Witches, Mermaids, Giants, Dwarves). Any other line stops
+  it with "unknown line"; add it in `Log.moves`. Landscapes and Fire & Ice can't be read.
+
 ## Tests
 
 `cargo test`, without `--release`: the test profile is optimised. Building takes
 about 15 seconds, `ai` and `big` 25 to 30 each, the others 2 or less; run them side
-by side with `--test NAME`. `memory_gives_advice` in `big` fails every time since at
-least 29 Dec (`kept.size() > 1`, not looked into yet). Per file:
+by side with `--test NAME`. Per file:
 `--lib` (forced tries and upgrades; not run by `--test NAME`), `rules` (55 tests, one small position per rule), `random` (whole random games with checks,
 also with extra tiles and landscapes), `replay` (two real games from Snellman's site),
 `styles` (goals, auction starts, several networks at a table), `human` (one real game rebuilt), `ai` (plans, `.net` networks, search), `big` (inputs, practice games, matches,

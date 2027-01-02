@@ -108,8 +108,23 @@ The page lists every step since your last turn with what it cost and gained,
 and shows each player's board: buildings, the income under them, tracks, faction
 powers and which special actions are left. "Show evaluation" adds what the bots'
 network expects, and what it would have preferred to each of your choices.
-"Show best move" compares your options by reading ahead from each of them, for
-a minute at most (`--hint 30` for half of that).
+"Show best move" compares your options by reading ahead from each of them. It goes on
+until you move, press Stop, or its memory of 2 GB is full (`--hint 30` ends it after 30 seconds).
+From then on it comes by itself at each of your turns in that game; untick the box under it to stop that.
+
+Hexes are named as on Board Game Arena and Snellman's site: the letter of the row and
+the number of the land hex in it. River hexes do not count; `R~B3` is the third one of row B.
+
+### Looking back at a finished game
+
+Once a game is over, press "Analyse this game", click anywhere on the graph of the evaluation,
+or press the left arrow. The board then shows that moment, and the graph of the whole game stays.
+The left and right arrow keys go one move back or forward, with Shift to the next one of
+your own; Escape closes it. "Play on from here" goes on with the game from that moment: you
+play your own seat and the bots the others, and the finished game stays as a bookmark. "Back to analysis" returns to the move where you
+went on, and keeps what you played as a bookmark. At the top are the best four moves, which it keeps thinking about while
+you look, next to what was really played and how many points that cost. This works for
+saved games and for games copied from elsewhere too. It needs bots with a network.
 
 ### Advice for a game that you play elsewhere
 
@@ -130,6 +145,9 @@ site or at a table, if the others there are fine with a bot's advice:
 
 To keep such a game, save what http://localhost:7878/state says in a file; `--game FILE`
 opens it again. That works for games against bots too.
+
+A finished game on Board Game Arena (site in Dutch) can be turned into such a file: save its page
+with Ctrl+S, "Webpage, Complete", and see the top of `big/bga.py`.
 
 ## Small networks, on the processor
 

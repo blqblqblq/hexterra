@@ -101,7 +101,12 @@ pub const PASS_FINAL: u8 = 255;
 impl Move {
     /// To write down with the names of the hexes on this map.
     pub fn on(self, map: &Map) -> OnMap<'_> {
-        OnMap(self, map)
+        OnMap(self, map, false)
+    }
+    /// As it stands in a saved game. `old`: without `HEX_NAMES` in it, so with other
+    /// names for the hexes, see `Map::old_hex_name`.
+    pub fn in_game(self, map: &Map, old: bool) -> String {
+        OnMap(self, map, old).to_string()
     }
 }
 
@@ -112,12 +117,19 @@ impl fmt::Display for Move {
     }
 }
 
-pub struct OnMap<'a>(Move, &'a Map);
+/// In saved games that call the hexes as `Map::hex_name` does.
+pub const HEX_NAMES: &str = "\"hexNames\":\"land\"";
+
+/// With the old names of the hexes or not.
+pub struct OnMap<'a>(Move, &'a Map, bool);
 
 impl fmt::Display for OnMap<'_> {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         use Move::*;
-        let hex_name = |h: u8| self.1.hex_name(h);
+        let hex_name = |h: u8| match self.2 {
+            true => self.1.old_hex_name(h),
+            false => self.1.hex_name(h),
+        };
         let cult = |c: u8| CULT_NAMES[c as usize];
         let bridge = |b: u8| {
             let (u, v) = self.1.links()[b as usize];

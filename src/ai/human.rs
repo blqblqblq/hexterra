@@ -61,16 +61,6 @@ struct Seat {
     did: Vec<Vec<Count>>,
 }
 
-/// Hexes there are named without counting the river.
-fn hex(map: &Map, name: &str) -> Option<u8> {
-    let row = map.top + (*name.as_bytes().first()? as usize).checked_sub(b'A' as usize)?;
-    let nth: usize = name.get(1..)?.parse().ok()?;
-    if row >= ROWS || nth == 0 {
-        return None;
-    }
-    (0..row_len(row)).map(|c| hex_at(row, c)).filter(|&h| map.land >> h & 1 == 1).nth(nth - 1)
-}
-
 impl Record {
     /// From a line `g` and the four lines `p` after it. None if no map fits.
     pub fn parse(lines: &[&str]) -> Option<Record> {
@@ -85,7 +75,7 @@ impl Record {
                 let home = FACTIONS[p[1].parse::<usize>().unwrap()].color as usize;
                 p[2].split('/').enumerate().all(|(r, list)| {
                     list.split(',').filter(|x| !x.is_empty()).all(|x| {
-                        hex(map, x).is_some_and(|h| r > 0 || map.start[home] >> h & 1 == 1)
+                        map.hex_named(x).is_some_and(|h| r > 0 || map.start[home] >> h & 1 == 1)
                     })
                 })
             })
@@ -95,7 +85,7 @@ impl Record {
             for (r, list) in p[2].split('/').enumerate() {
                 s.before[r] = s.hexes.len();
                 s.hexes.extend(
-                    list.split(',').filter(|x| !x.is_empty()).map(|x| hex(map, x).unwrap()),
+                    list.split(',').filter(|x| !x.is_empty()).map(|x| map.hex_named(x).unwrap()),
                 );
             }
             s.before[7] = s.hexes.len();

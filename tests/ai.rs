@@ -718,25 +718,44 @@ fn advice_is_sound() {
             let last = s.round == 6 && s.players().iter().filter(|p| p.passed).count() == 3;
             let best = if last { exhaust(&s, &mut 60, &mut false) } else { None };
             if let Some(best) = best {
-                let found =
-                    advise(&net, &s, Duration::from_secs(20), 2, Settings::default(), &go, |_| ());
+                let time = Some(Duration::from_secs(20));
+                let (found, end) =
+                    advise(&net, &s, None, time, 2, Settings::default(), &go, |_| ());
+                assert!(end == End::Known || list.len() > 24);
                 assert!(found[0].exact || list.len() == 1);
                 assert!(list.len() == 1 || (found[0].value.lead - best[s.to_move()]).abs() < 0.01);
                 endings += (list.len() > 1) as usize;
             } else if seed < 102 && rng.below(20) == 0 {
-                let mut reports = 0;
-                let start = Instant::now();
-                let time = Duration::from_millis(150);
-                let found = advise(&net, &s, time, 2, Settings::default(), &go, |all| {
-                    assert_eq!(all.len(), list.len());
-                    reports += 1;
+                // On a busy PC it can take seconds (2 Jan 2027: 0.15 alone, up to 8 with four
+                // of these programs at once), so it may try a few times.
+                let in_time = (0..5).any(|_| {
+                    let (mut reports, start) = (0, Instant::now());
+                    let time = Some(Duration::from_millis(150));
+                    let (found, end) =
+                        advise(&net, &s, None, time, 2, Settings::default(), &go, |all| {
+                            assert_eq!(all.len(), list.len());
+                            reports += 1;
+                        });
+                    assert!(reports > 0 && end != End::Stopped);
+                    assert!(found.iter().all(|a| list.iter().any(|p| p.after == a.plan.after)));
+                    start.elapsed() < Duration::from_secs(2)
                 });
-                assert!(start.elapsed() < Duration::from_secs(2) && reports > 0);
-                assert!(found.iter().all(|a| list.iter().any(|p| p.after == a.plan.after)));
+                assert!(in_time);
                 let stop = AtomicBool::new(true);
-                let start = Instant::now();
-                advise(&net, &s, Duration::from_secs(60), 2, Settings::default(), &stop, |_| ());
-                assert!(start.elapsed() < Duration::from_secs(2));
+                // Also without a time limit. What was played is always there.
+                let played = rng.below(list.len());
+                let (found, end) = advise(
+                    &net,
+                    &s,
+                    Some(&list[played]),
+                    None,
+                    2,
+                    Settings::default(),
+                    &stop,
+                    |_| (),
+                );
+                let at = found.iter().position(|a| a.plan.after == list[played].after);
+                assert!(at.unwrap() < 24 && (end == End::Stopped || list.len() == 1));
             }
             s = t.choose(&Bot::Greedy, &s, &mut rng).after;
         }
@@ -885,4 +904,56 @@ fn winning_is_learned() {
     assert!((shares.iter().sum::<f32>() - 1.0).abs() < 1e-6);
     let value = Value::new(&s, 0, net.predict(&s, 0, &mut Features::default()), &set);
     assert_eq!((value.win, value.worth), (shares[0], 40.0 * shares[0]));
+}
+
+/// Spades for workers that do not make a hex one's own colour: one at a time, only
+/// when they are cheapest, towards that colour or to take a hex from an opponent. By
+/// tunnel or carpet, which give points, always towards that colour.
+#[test]
+fn digging_halfway_is_offered_when_it_is_cheap() {
+    let (mut list, mut closer, mut away, mut skips) = (vec![], 0, 0, [0; 2]);
+    for seed in 0..60 {
+        let mut rng = Rng::new(seed);
+        let extra = Extra::ALL;
+        let cfg = Config { extra, landscapes: true, ..config(random_factions(&mut rng)) };
+        let mut s = State::new(&cfg, &mut rng);
+        while !s.is_over() {
+            plans(&s, &mut list);
+            let (seat, before) = (s.to_move(), list.len());
+            let p = s.players()[seat];
+            let digs: Vec<_> = list.iter().filter(|p| p.digs_halfway(&s)).collect();
+            assert!(digs.is_empty() || digs.len() < before);
+            for plan in digs {
+                let dug = |m: &&Move| matches!(m, Move::Transform { .. });
+                let Some(&Move::Transform { hex, color, build }) = plan.moves().iter().find(dug)
+                else {
+                    panic!("no digging")
+                };
+                let (from, home) = (s.color_of(hex), p.def().color);
+                assert!(!build && board::wheel_distance(from, color) == 1 && color != home);
+                assert!(plan.after.color_of(hex) == color);
+                if p.dig < 2 {
+                    assert!(s.skips(hex) && plan.after.players()[seat].vp >= p.vp + 4);
+                    assert!(board::wheel_distance(color, home) < board::wheel_distance(from, home));
+                    skips
+                        [["Dwarves", "Fakirs"].iter().position(|n| *n == p.def().name).unwrap()] +=
+                        1;
+                    continue;
+                }
+                if board::wheel_distance(color, home) < board::wheel_distance(from, home) {
+                    closer += 1;
+                } else {
+                    let theirs = |(i, p): (usize, &Player)| i != seat && p.def().color == from;
+                    assert!(s.players().iter().enumerate().any(theirs));
+                    away += 1;
+                }
+            }
+            // Upgraded digging comes up more often like this.
+            let dig = |p: &Plan| p.after.players()[seat].dig > s.players()[seat].dig;
+            let upgrade = list.iter().position(dig);
+            s = list[upgrade.unwrap_or_else(|| rng.below(list.len()))].after;
+        }
+    }
+    assert!(closer > 1000 && away > 1000, "{closer} {away}");
+    assert!(skips[0] > 100 && skips[1] > 100, "{skips:?}");
 }

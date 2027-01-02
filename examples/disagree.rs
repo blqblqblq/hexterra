@@ -12,6 +12,8 @@
 //! thinks of that difference, the person's move and the favourite. More judges
 //! are only asked about the same moments, so that networks can be compared.
 //! With `ONLY="advance digging"` in the environment only moves with that text count.
+//! With `AGAINST="power 3: 1 priest"` the other option is the best one with that text,
+//! also where the judge does not like it better.
 //! With `TRACE=1` also what the player expects after each of its next decisions.
 
 use hexterra::ai::arena::random_factions;
@@ -47,8 +49,8 @@ fn saved(text: &str) -> Option<(usize, Vec<(State, State, String)>)> {
     };
     let (seed, human) = (number(text, "seed")? as u64, number(text, "human")?);
     // With an auction: who is at which seat, and with how many points. Games that
-    // were copied from elsewhere also bring their tiles. Without an auction those
-    // can't be read here.
+    // were copied from elsewhere also bring their tiles, and without an auction their
+    // factions and points too.
     let numbers = |text: &str, key: &str| -> Option<Vec<i16>> {
         let rest = text.split_once(&format!("\"{key}\":["))?.1;
         rest.split(']').next()?.split(',').map(|n| n.trim().parse().ok()).collect()
@@ -64,7 +66,10 @@ fn saved(text: &str) -> Option<(usize, Vec<(State, State, String)>)> {
             let points = held.split("],[").map(|h| h.split(',').nth(2)?.trim().parse().ok());
             Some((numbers(sold, "factions")?, points.collect::<Option<Vec<i16>>>()?))
         }
-        None => None,
+        None => match text.split_once("\"mirror\":{") {
+            Some((_, m)) => Some((numbers(m, "factions")?, numbers(m, "points")?)),
+            None => None,
+        },
     };
     let log = &text[text.find("\"log\":[")? + 7..];
     let log: Vec<&str> = log[..log.find("\"]]")?].split("\"],").collect();
@@ -74,6 +79,7 @@ fn saved(text: &str) -> Option<(usize, Vec<(State, State, String)>)> {
         .filter_map(|s| Some((number(&format!("\"a\":{s}"), "a")?, number(s, "to")?)))
         .collect();
     let pass_order = text.contains("\"passOrder\":true");
+    let old = !text.contains(HEX_NAMES);
     let landscapes = text.contains("\"landscapes\":true");
     let extra = if text.contains("\"extraTiles\":true") { Extra::ALL } else { Extra::default() };
     let map = match text.split_once("\"map\":\"") {
@@ -85,6 +91,9 @@ fn saved(text: &str) -> Option<(usize, Vec<(State, State, String)>)> {
         let mut rng = Rng::new(seed);
         let factions = match dealt {
             Some(how) => how.factions(&mut rng),
+            None if auction.is_some() => {
+                auction.iter().flat_map(|a| &a.0).map(|&f| f as u8).collect()
+            }
             None if choose => vec![],
             None => random_factions(&mut rng),
         };
@@ -106,10 +115,10 @@ fn saved(text: &str) -> Option<(usize, Vec<(State, State, String)>)> {
         for &(from, to) in steps.iter().filter(|s| s.0 < s.1) {
             let Some(moves) = log.get(from..to) else { continue 'way };
             let before = s;
-            for text in moves {
+            for played in moves {
                 let mut legal = MoveList::new();
                 s.legal_moves(&mut legal);
-                let Some(&m) = legal.iter().find(|m| m.on(s.map()).to_string() == **text) else {
+                let Some(&m) = legal.iter().find(|m| m.in_game(s.map(), old) == **played) else {
                     continue 'way;
                 };
                 s.apply(m);
@@ -319,6 +328,7 @@ fn main() {
     let judges: Vec<Big> = a[4].split(',').map(|n| Big::start(n, None).unwrap()).collect();
     let player = Big::start(&a[3], None).unwrap();
     let only = std::env::var("ONLY").unwrap_or_default();
+    let against = std::env::var("AGAINST").ok();
     let mut found: Vec<(Decision, State, String, Vec<f32>)> = vec![];
     for (file, name) in a[5..].iter().enumerate() {
         let (human, steps) = saved(&std::fs::read_to_string(name).unwrap()).expect("a saved game");
@@ -327,13 +337,23 @@ fn main() {
         for d in all {
             let mut list = vec![];
             plans(&d.before, &mut list);
+            if let Some(text) = &against {
+                let map = d.before.map();
+                list.retain(|p| p.moves().iter().any(|m| m.on(map).to_string().contains(text)));
+                if list.is_empty() {
+                    continue;
+                }
+            }
             let after: Vec<State> = list.iter().map(|p| p.after).collect();
             let v = leads(&judges[0], human, &after);
             let best = (0..v.len()).max_by(|&a, &b| v[a].total_cmp(&v[b])).unwrap();
             let both = [d.after, after[best]];
             let gain: Vec<f32> =
                 judges.iter().map(|j| leads(j, human, &both)).map(|v| v[0] - v[1]).collect();
-            if gain[0] < -min && both[0] != both[1] && d.played.contains(&only) {
+            if (gain[0] < -min || against.is_some())
+                && both[0] != both[1]
+                && d.played.contains(&only)
+            {
                 let moves = list[best].moves().iter().map(|m| m.on(d.before.map()).to_string());
                 let moves = moves.collect::<Vec<_>>().join(", ");
                 found.push((d, after[best], moves, gain));

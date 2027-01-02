@@ -46,6 +46,14 @@ impl Plan {
         let mut p = Plan::new(s);
         moves.iter().all(|&m| p.play(m)).then_some(p)
     }
+    /// Whether it pays for spades that do not make a hex the player's colour yet.
+    pub fn digs_halfway(&self, s: &State) -> bool {
+        let home = s.players()[s.to_move()].def().color;
+        let free = |m: &&Move| !matches!(m, Move::Burn | Move::Convert(_));
+        let first = self.moves().iter().find(free);
+        s.pending().is_none()
+            && matches!(first, Some(Move::Transform { color, .. }) if *color != home)
+    }
     /// A plan of one raw move.
     pub fn single(s: &State, m: Move) -> Plan {
         let mut p = Plan::new(s);
@@ -268,6 +276,13 @@ fn follow(base: &Plan, moves: &[Move], seat: usize, out: &mut Vec<Plan>) {
     out.push(plan);
 }
 
+/// Whether an opponent who can still build has this home colour.
+fn wanted(s: &State, seat: usize, color: u8) -> bool {
+    let done = |p: &Player| p.passed && s.round == ROUNDS;
+    let all = s.players().iter().enumerate();
+    all.filter(|&(i, p)| i != seat && !done(p)).any(|(_, p)| p.def().color == color)
+}
+
 fn useful(s: &State, seat: usize, m: Move) -> bool {
     let p = &s.players()[seat];
     match m {
@@ -276,15 +291,21 @@ fn useful(s: &State, seat: usize, m: Move) -> bool {
             if color == home {
                 return build || !matches!(s.pending(), Some(Pending::MayBuild { .. }));
             }
-            // Partial steps only with spades that would otherwise be lost.
-            let Some(Pending::Spades { count, .. }) = s.pending() else { return false };
             let from = s.color_of(hex);
             let steps = wheel_distance(from, color);
+            let closer = wheel_distance(color, home) + steps == wheel_distance(from, home);
+            // Partial steps only with spades that would otherwise be lost, or one
+            // at a time when spades are cheapest. That takes a hex from an opponent,
+            // in their colour also by going the other way. Dwarves and Fakirs get
+            // points for every tunnel or flight, so they always may with those.
+            let Some(Pending::Spades { count, .. }) = s.pending() else {
+                return steps == 1
+                    && p.faction != GIANTS
+                    && (p.dig == 2 && (closer || wanted(s, seat, from)) || closer && s.skips(hex));
+            };
             // Next to the Halflings' Driller one spade can take two steps.
             let off = (steps > 1 && p.drilled() >> hex & 1 == 1) as u8;
-            p.faction != GIANTS
-                && steps - off == count
-                && wheel_distance(color, home) + steps == wheel_distance(from, home)
+            p.faction != GIANTS && steps - off == count && closer
         }
         // Spades can depend on workers that only exist after converting.
         Move::PowerAction(a @ 4..=5) => s.spades_usable(seat, a - 3, true, NONE, NONE),

@@ -49,8 +49,20 @@ fn maps_have_what_the_site_says() {
         let rows = m.top..m.top + MAP_ROWS;
         let all = rows.clone().map(|r| ((1 << row_len(r)) - 1) << row_start(r));
         assert_eq!(all.fold(0, |a: Mask, r| a | r), m.land | m.river);
-        assert_eq!(m.hex_name(hex_at(rows.start, 0)), "A1");
-        assert_eq!(m.hex_name(hex_at(rows.end - 1, 2)), "I3");
+        // Counting only land, or for the river only river.
+        for (kind, mark) in [(m.land, ""), (m.river, "R~")] {
+            for r in rows.clone() {
+                let here = (0..row_len(r)).map(|c| hex_at(r, c)).filter(|&h| kind >> h & 1 == 1);
+                for (k, h) in here.enumerate() {
+                    let row = (b'A' + (r - m.top) as u8) as char;
+                    let name = format!("{mark}{row}{}", k + 1);
+                    assert_eq!((m.hex_name(h), m.hex_named(&name)), (name.clone(), Some(h)));
+                }
+            }
+        }
+        for wrong in ["", "A", "A0", "A14", "J1", "a1", "R~", "R~A14", "3"] {
+            assert_eq!(m.hex_named(wrong), None, "{wrong}");
+        }
     }
     assert_eq!(find_map("nowhere"), None);
 }
