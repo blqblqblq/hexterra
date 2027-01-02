@@ -12,6 +12,8 @@
 //! turn can found a town with the special landscape, with `ONLY=town` in another way.
 //! `ONLY=grow`: the Swarmlings add buildings to a town without getting a tile for them, and
 //! next turn their landscape can bring one, because the town is twice as strong as needed.
+//! For that one options count however bad the network thinks they are, because it can be off
+//! by over 20 points there. It also prints in how many games there was one at all.
 
 use hexterra::ai::arena::{config, random_factions};
 use hexterra::ai::big::Big;
@@ -224,6 +226,8 @@ fn main() {
             }
         }
     });
+    eprintln!("{} of {decisions} games had one", kept.iter().flatten().count());
+    let gap = if only == "grow" { f32::INFINITY } else { GAP };
     let mut pairs = vec![];
     for (k, s) in kept.into_iter().enumerate().filter_map(|(k, s)| Some((k, s?))) {
         let (seat, mut list, mut rng) = (s.to_move(), vec![], Rng::new(seed + k as u64));
@@ -231,10 +235,12 @@ fn main() {
         let values = leads(&net, seat, &list.iter().map(|p| p.after).collect::<Vec<_>>());
         let best = (0..list.len()).max_by(|&a, &b| values[a].total_cmp(&values[b])).unwrap();
         let mut others: Vec<usize> = (0..list.len())
-            .filter(|&i| values[best] - values[i] < GAP && list[i].after != list[best].after)
+            .filter(|&i| values[best] - values[i] < gap && list[i].after != list[best].after)
             .collect();
         others.sort_by(|&a, &b| values[b].total_cmp(&values[a]));
-        others.truncate(60);
+        if only != "grow" {
+            others.truncate(60);
+        }
         let special: Vec<usize> =
             others.iter().copied().filter(|&i| prepares(&s, &list[i], seat)).collect();
         let asked = wanted(&s, &list, seat, &only);

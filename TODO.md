@@ -223,10 +223,14 @@
       - The Alchemists' F7 and F5 are something else, no single jump: after building on E4 the expected lead
         sinks slowly from +7 to -3 during rounds 1 to 3. At the end the area is 7.7 buildings against 11.0 and brings
         2.1 points against 9.9. So it seems not to see so early that E4 leaves the buildings apart. One example only.
-      - [ ] Still to do: how often it happens to the Swarmlings (`ONLY=grow` of `blind`), what big6 thinks,
-            and whether the bot finds the bridge when it reads ahead.
-      - [ ] Then perhaps, if the user agrees: inputs for how strong the towns are and what one more building would
-            join, and practice games in which the Swarmlings must do this.
+      - [x] What big6 thinks (2 Jan, small3's games, `foresight-big6.txt`): founding a town with the landscape raises its expected
+            lead by 2.2 +-0.6 on average (21 times in 200 games), other towns by about 0.9. So it has the blind spot too.
+      - [ ] How often it happens to the Swarmlings: the first count (2 Jan) was wrong. `blind` left out options judged
+            over 15 points worse, and this kind is judged 14 to 17 worse, so 1 was left of 1,000 games. Mended for
+            `ONLY=grow`; run it with small3 and big7 once the card is free.
+      - [ ] Whether the bot finds the bridge when it reads ahead.
+      - [x] Inputs for how strong the towns are and what one more building would join, and practice games in
+            which the Swarmlings must do this: in big7 (2 Jan).
 - [ ] **Networks with very different styles** (the user, 31 Dec; the PC may train until 1 Jan, 11:00,
       without asking).
       As opponents for the group above, and perhaps against landing in a local optimum.
@@ -303,9 +307,12 @@
              where to build a trading house without giving the leader power). Built that day as a box, off at
              first. The matches of 2 were without reading ahead; still to do: one with, `FILE@N` against
              `FILE@N,strong=20`, judged by wins.
-         [ ] Only from round 4 on, when the scores are more settled (the user, 1 Jan). Built: `from=4` in `party.py` with
-             `--exe big/big-from.exe`. Match to play: the usual goal, `strong=20`, `strong=20,from=4` and
-             `strong=10,from=4`, all with their own 4 and auction starts; then with reading ahead if it looks good.
+         [x] Only from round 4 on, when the scores are more settled (the user, 1 Jan). Built: `from=4` in `party.py` with
+             `--exe big/big-from.exe`. 2,400 games at one table, own 4, auction starts (2 Jan, `nets/results/goals-from.txt`), wins:
+             usual goal 23.5%, `strong=20` 24.8%, `strong=20,from=4` 25.9%, `strong=10,from=4` 25.8%, all +-0.7. Ends before the
+             usual goal 50.8 +-0.8% of the time (`strong=20,from=4`) and before `strong=20` all game 52.4 +-0.8%. So perhaps 2 more
+             wins in 100, no proof yet: about twice the error, and the best of three tries.
+         [ ] The same with more games, or with reading ahead, before the board's box counts only from round 4 on.
 - [ ] **Who is right where the user and the network disagree** (the user, 30 Dec). Copying
       the user's games would be learned by heart (664 decisions). Instead `examples/disagree.rs`
       plays both moves out, 300 games each, and the results decide.
@@ -586,13 +593,23 @@
   - Measure the user by their lead rather than by wins, without the bot's advice.
 
 ## Big7 (2 Jan 2027, the user: keep the card busy while asleep)
-- [ ] Games by small3 on all maps, half of them with auction starts (`sh big/run-big7-games.sh`, about 4 hours), then
+- [x] Games by small3 on all maps, half of them with auction starts (`sh big/run-big7-games.sh`): 12.0M positions, and 3.5M that go on
+      from games of people. Done 2 Jan, 11:55.
+- [ ] Running since 2 Jan, 11:56:
       8 hours from big6 on those (`sh big/run-big7.sh`, log `nets/big7.log`, final matches included). Small3 plays better
       than big6 by now, so its games can teach a big network more, as small1's did for big5 and small-maps' for big6.
 - [ ] New inputs about towns (`src/ai/towns.rs`), for the bridge that small3 misjudged. Afterwards: does big7 see that
       bridge (the Swarmlings' A3-C3 in round 5: judged -13.7, really +9.1 +-0.8), and is it closer with `ONLY=grow` and `ONLY=town` of
       `examples/blind.rs`?
 - [ ] Then small4 from small3 with big7 as the judge, as small3 from big6 (`run-small3*.sh`).
+
+## A better judge: big6 reading ahead (done 2 Jan 2027, results in `nets/results/deeper.txt`)
+- [x] 119,121 positions judged both ways. Reading ahead explains 74.4% of the real lead, one look at the position 73.6%:
+      a real difference (squared error -1.95 +-0.07) but a small one.
+- [x] Two short trainings from small3 (1,000 steps) on the same positions: learning from reading ahead beats learning from
+      first sight (51.8% +-0.7 with its own 4, 51.0% +-0.7 on one look), but both became weaker than small3 itself
+      (own 4: 45.0% and 44.4% +-1.0). So no reason for a long training with it: judging this way is slow, the
+      gain is small, and with so few positions small3 gets worse. First a better big network (big7).
 
 ## Digging halfway with workers (the user, 2 Jan 2027)
 - [x] The bots could not do it, so neither could the advice. Now they can, one step at a time, when digging is
